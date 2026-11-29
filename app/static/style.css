@@ -327,3 +327,41 @@ button, input { font: inherit; color: inherit; }
   .kpis, .kpis.kpis-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .main { padding: var(--s4) var(--s4) 0; }
 }
+
+/* ---------- כרטיסיות קטגוריה וכרטיסי העברות (שלב 8ב) ---------- */
+.cat-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); padding: var(--s4) var(--s4) 0; }
+.cat-tile { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--s3) var(--s2); border-radius: var(--radius-lg); border: 2px solid transparent; cursor: pointer; font: inherit; }
+.cat-tile:disabled { opacity: .55; cursor: default; }
+.cat-tile[aria-selected="true"] { border-color: currentColor; }
+.cat-count { font-size: 30px; font-weight: 600; line-height: 1.1; }
+.cat-label { font-size: 15px; font-weight: 600; }
+.cat-hint { font-size: 12.5px; }
+.cat-certain { background: #E8F5EE; color: #146C43; }
+.cat-probable { background: #FFF4DE; color: #8A5300; }
+.cat-exception { background: #FDECEC; color: #A42828; }
+.tab-all { margin-inline-end: auto; }
+.cards { padding: var(--s3) var(--s4) var(--s4); }
+.card-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: var(--s3); }
+.card-list .row { display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 14px 16px; cursor: pointer; box-shadow: var(--shadow-sm); }
+.card-list .row:hover { border-color: var(--border-strong); }
+.card-list .row:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.card-list .row.is-active { border-color: var(--navy-800); box-shadow: 0 0 0 1px var(--navy-800); }
+.card-list .row.is-decided { background: var(--surface-sunken); }
+.card-list .row[hidden] { display: none; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); }
+.card-customer { font-size: 16px; font-weight: 600; color: var(--text); }
+.card-amount { font-size: 17px; font-weight: 600; color: var(--text); white-space: nowrap; }
+.card-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--text-2); }
+.card-explain { display: flex; gap: 8px; align-items: flex-start; background: var(--navy-50); border-radius: var(--radius); padding: 10px 12px; font-size: 13.5px; line-height: 1.55; color: var(--text); }
+.card-explain p { margin: 0; }
+.card-explain .icon { flex: none; margin-top: 3px; color: var(--navy-800); }
+.card-check { margin-top: 6px !important; color: var(--text-2); }
+.card-note { margin: 0; font-size: 13px; color: var(--text-muted); }
+.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; }
+.card-actions .btn[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--navy-800); }
+.card-actions .cell-decision { margin-inline-start: auto; }
+.brief-overview { font-size: 15.5px; line-height: 1.7; }
+.brief { padding: var(--s4) var(--s5, 24px); }
+.brief-head strong { font-size: 18px; }
+.workspace:not(.has-detail) .detail-panel { display: none; } /* החלונית נפתחת רק כשבוחרים כרטיס - עד אז הכרטיסים ברוחב מלא */
+.card-actions .open { flex-basis: 100%; justify-content: flex-start; padding-inline: 0; }

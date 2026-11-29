@@ -37,8 +37,8 @@
   var table = document.getElementById("rows");
   if (!table) return; // אין סביבת עבודה (אין ריצה / ריצה שהסתיימה)
 
-  var tbody = table.querySelector("tbody");
-  var rows = Array.prototype.slice.call(tbody.querySelectorAll("tr.row"));
+  var tbody = table.querySelector(".card-list"); // כרטיס לכל העברה (במקום שורות טבלה)
+  var rows = Array.prototype.slice.call(tbody.querySelectorAll(".row"));
   var decisions = {}; // tx_id -> APPROVE / REJECT / APPLY_TO_OLDEST (אין מפתח = ללא החלטה)
   var filter = "ALL";
   var query = "";
@@ -114,7 +114,7 @@
   /* ---------- החלטות ---------- */
   function setDecision(tx, action) {
     if (!action || action === "LATER") delete decisions[tx]; else decisions[tx] = action;
-    var tr = tbody.querySelector('tr[data-tx="' + CSS.escape(tx) + '"]');
+    var tr = tbody.querySelector('.row[data-tx="' + CSS.escape(tx) + '"]');
     var current = decisions[tx] || "NONE";
     var cell = tr.querySelector(".cell-decision");
     cell.innerHTML = "";
@@ -122,8 +122,8 @@
     badge.className = "decision decision-" + current.toLowerCase();
     badge.textContent = T[current] || current;
     cell.appendChild(badge);
-    var pick = tr.querySelector(".pick");
-    if (pick) pick.checked = current === "APPROVE";
+    tr.querySelectorAll("[data-quick]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.quick === current)); });
+    tr.classList.toggle("is-decided", current !== "NONE");
     var panel = document.querySelector('[data-detail="' + CSS.escape(tx) + '"]');
     if (panel) panel.querySelectorAll("[data-action]").forEach(function (b) {
       b.setAttribute("aria-pressed", String(b.dataset.action === current || (current === "NONE" && b.dataset.action === "LATER")));
@@ -131,11 +131,13 @@
     updateBar();
   }
 
-  tbody.addEventListener("change", function (e) {
-    if (!e.target.classList.contains("pick")) return;
-    var tx = e.target.closest("tr").dataset.tx;
-    setDecision(tx, e.target.checked ? "APPROVE" : null);
-  });
+  tbody.addEventListener("click", function (e) {
+    var quick = e.target.closest("[data-quick]"); // כפתור החלטה בכרטיס: לחיצה שנייה מבטלת
+    if (!quick) return;
+    e.stopPropagation();
+    var tx = quick.closest(".row").dataset.tx;
+    setDecision(tx, decisions[tx] === quick.dataset.quick ? null : quick.dataset.quick);
+  }, true);
   var selectCertain = document.getElementById("select-certain");
   if (selectCertain) selectCertain.addEventListener("click", function () {
     rows.forEach(function (tr) {
@@ -166,12 +168,12 @@
     if (next) { openDetail(next.dataset.tx); next.focus({ preventScroll: false }); }
   }
   tbody.addEventListener("click", function (e) {
-    if (e.target.closest(".pick")) return;
-    var tr = e.target.closest("tr.row");
+    if (e.target.closest("[data-quick]")) return;
+    var tr = e.target.closest(".row");
     if (tr) openDetail(tr.dataset.tx);
   });
   tbody.addEventListener("keydown", function (e) {
-    var tr = e.target.closest("tr.row");
+    var tr = e.target.closest(".row");
     if (!tr || e.target.closest("input, button")) return;
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(tr.dataset.tx); }
     if (e.key === "ArrowDown") { e.preventDefault(); activeTx = tr.dataset.tx; step(1); }

@@ -115,7 +115,8 @@ def test_workspace_shows_rows_kpis_and_only_allowed_actions(client):
     assert "₪5,475.00" in html and "€3,172.00" in html  # סכום ההצעות לכל מטבע בנפרד
     assert 'data-action="APPLY_TO_OLDEST"' in html and "INV-10027" in html  # היעד מוצג על הכפתור
     assert "LEAVE_ON_ACCOUNT" not in html  # זכות ללקוח בוטלה
-    assert "checked" not in re.search(r'<input type="checkbox" class="pick"[^>]*>', html).group(0)  # לא מסומן מראש
+    assert 'data-quick="APPROVE" aria-pressed="false"' in html  # ודאית לא מאושרת מראש - רק כפתור
+    assert html.count('class="row"') == html.count("<article")  # כרטיס לכל העברה
 
 
 def test_unknown_run_shows_message(client):
@@ -238,7 +239,7 @@ def test_daily_brief_links_every_item_to_its_transactions(service, client):
     service.brief, service.summary_label = BRIEF, "source.ai"
     html = client.get(f"/?run={RUN}").get_data(as_text=True)
     assert "סיכום יומי" in html and "ניתוח AI" in html
-    assert "העמלה נגבתה בהעברה מחו״ל" in html and "סדר טיפול מומלץ" in html and "נתונים מחושבים" in html
+    assert "העמלה נגבתה בהעברה מחו״ל" in html and "סדר טיפול מומלץ" in html and "הנתונים שמאחורי הסיכום" in html
     assert html.count('data-tx-ids="TX-00007"') == 2  # התובנה + הממצא
     assert 'data-tx-ids="TX-90010"' in html  # פריט בסדר הטיפול
     assert 'id="pin-chip"' in html  # "מוצגות רק ההעברות של הפריט שנבחר"

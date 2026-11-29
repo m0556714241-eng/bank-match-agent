@@ -196,12 +196,17 @@
     <div class="workspace" id="workspace">
 
       <section class="panel table-panel" aria-label="העברות לאישור">
+        <div class="cat-tiles" role="tablist">
+          {% for key, filter, n in [('tab.certain', 'CERTAIN', view.count('CERTAIN')), ('tab.probable', 'PROBABLE', view.count('PROBABLE')), ('tab.exceptions', 'EXCEPTION', view.count('EXCEPTION'))] %}
+          <button type="button" role="tab" class="tab cat-tile cat-{{ filter|lower }}" data-filter="{{ filter }}" aria-selected="false" {% if not n %}disabled{% endif %}>
+            <span class="cat-count">{{ n }}</span>
+            <span class="cat-label">{{ t(key) }}</span>
+            <span class="cat-hint">{{ t('cat.hint.' ~ filter) }}</span>
+          </button>
+          {% endfor %}
+        </div>
         <div class="toolbar">
-          <div class="tabs" role="tablist">
-            {% for key, filter, n in [('tab.all', 'ALL', view.rows|length), ('tab.certain', 'CERTAIN', view.count('CERTAIN')), ('tab.probable', 'PROBABLE', view.count('PROBABLE')), ('tab.exceptions', 'EXCEPTION', view.count('EXCEPTION'))] %}
-            <button type="button" role="tab" class="tab" data-filter="{{ filter }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ t(key) }} <span class="tab-count">{{ n }}</span></button>
-            {% endfor %}
-          </div>
+          <button type="button" role="tab" class="tab tab-all" data-filter="ALL" aria-selected="true">{{ t('tab.all') }} <span class="tab-count">{{ view.rows|length }}</span></button>
           <div class="toolbar-tools">
             <label class="search">{{ icon('search') }}<span class="sr-only">{{ t('search.label') }}</span>
               <input type="search" id="search" placeholder="{{ t('search.placeholder') }}" autocomplete="off"></label>
@@ -211,46 +216,44 @@
 
         <div class="pin-chip" id="pin-chip" hidden>{{ icon('spark') }}<span>{{ t('brief.pinned') }}</span>
           <button type="button" class="btn btn-ghost btn-sm" id="pin-clear">{{ t('brief.clear') }}</button></div>
-        <div class="table-wrap">
-          <table class="grid" id="rows">
-            <thead>
-              <tr>
-                <th class="col-check"><span class="sr-only">בחירה</span></th>
-                <th>{{ t('col.tx') }}</th>
-                <th>{{ t('col.customer') }}</th>
-                <th><button type="button" class="sort" data-sort="amount">{{ t('col.amount') }}</button></th>
-                <th>{{ t('col.invoices') }}</th>
-                <th><button type="button" class="sort" data-sort="certainty">{{ t('col.certainty') }}</button></th>
-                <th>{{ t('col.kind') }}</th>
-                <th><button type="button" class="sort" data-sort="decision">{{ t('col.decision') }}</button></th>
-                <th class="col-open"><span class="sr-only">{{ t('col.details') }}</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for item in view.rows %}{% set r = item.row %}
-              <tr class="row" tabindex="0"
-                  data-tx="{{ r.tx_id }}" data-certainty="{{ r.certainty }}"
-                  data-amount="{{ r.bank_amount.amount }}" data-currency="{{ r.bank_amount.currency }}"
-                  data-money="{{ r.bank_amount|money }}" data-customer="{{ r.customer_name or t('row.unknown_customer') }}"
-                  data-allowed="{{ r.allowed_actions|join(',') }}"
-                  data-search="{{ (r.tx_id ~ ' ' ~ (r.customer_name or '') ~ ' ' ~ item.bank_text ~ ' ' ~ (r.lines|map(attribute='invoice_id')|join(' ')))|lower }}">
-                <td class="col-check">
-                  {% if r.certainty == 'CERTAIN' and 'APPROVE' in r.allowed_actions %}
-                  <input type="checkbox" class="pick" aria-label="{{ t('decision.APPROVE') }} {{ r.tx_id }}">
-                  {% endif %}
-                </td>
-                <td class="mono" dir="ltr">{{ r.tx_id }}</td>
-                <td class="cell-customer">{% if r.customer_name %}{{ r.customer_name }}{% else %}<span class="muted">{{ t('row.unknown_customer') }}</span>{% endif %}</td>
-                <td class="num" dir="ltr">{{ r.bank_amount|money }}</td>
-                <td class="mono invoices" dir="ltr">{{ r.lines|map(attribute='invoice_id')|join(', ') or '—' }}</td>
-                <td><span class="certainty certainty-{{ r.certainty|lower }}"><span class="dot" aria-hidden="true"></span>{{ t('certainty.' ~ r.certainty) }}</span></td>
-                <td class="cell-kind">{{ t('kind.' ~ item.kind) if item.kind else t('reason.' ~ item.reason) if item.reason else '' }}</td>
-                <td class="cell-decision"><span class="decision decision-none">{{ t('decision.NONE') }}</span></td>
-                <td class="col-open"><button type="button" class="icon-btn open" aria-label="{{ t('row.open') }} {{ r.tx_id }}">{{ icon('chev') }}</button></td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+        <div class="cards" id="rows">
+          <div class="card-list">
+            {% for item in view.rows %}{% set r = item.row %}
+            <article class="row" tabindex="0"
+                data-tx="{{ r.tx_id }}" data-certainty="{{ r.certainty }}"
+                data-amount="{{ r.bank_amount.amount }}" data-currency="{{ r.bank_amount.currency }}"
+                data-money="{{ r.bank_amount|money }}" data-customer="{{ r.customer_name or t('row.unknown_customer') }}"
+                data-allowed="{{ r.allowed_actions|join(',') }}"
+                data-search="{{ (r.tx_id ~ ' ' ~ (r.customer_name or '') ~ ' ' ~ item.bank_text ~ ' ' ~ (r.lines|map(attribute='invoice_id')|join(' ')))|lower }}">
+              <header class="card-head">
+                <span class="card-customer">{% if r.customer_name %}{{ r.customer_name }}{% else %}<span class="muted">{{ t('row.unknown_customer') }}</span>{% endif %}</span>
+                <span class="card-amount num" dir="ltr">{{ r.bank_amount|money }}</span>
+              </header>
+              <div class="card-meta">
+                <span class="certainty certainty-{{ r.certainty|lower }}"><span class="dot" aria-hidden="true"></span>{{ t('certainty.' ~ r.certainty) }}</span>
+                <span>{{ t('kind.' ~ item.kind) if item.kind else t('reason.' ~ item.reason) if item.reason else '' }}</span>
+                {% if r.lines %}<span class="mono" dir="ltr">{{ r.lines|map(attribute='invoice_id')|join(', ') }}</span>{% endif %}
+                {% if item.identified_by %}<span class="muted">{{ t('detail.identified_by') }}: {{ t('identified.' ~ item.identified_by) }}</span>{% endif %}
+                <span class="mono muted" dir="ltr">{{ r.tx_id }}</span>
+              </div>
+              {% if r.sentence %}
+              <div class="card-explain">{{ icon('spark') }}<div><p>{{ r.sentence|bidi }}</p>
+                {% if item.ai_check %}<p class="card-check"><strong>{{ t('detail.check') }}:</strong> {{ item.ai_check|bidi }}</p>{% endif %}
+                {% if item.investigation %}<p class="card-check"><strong>{{ t('detail.investigation') }}:</strong> {{ item.investigation|bidi }}</p>{% endif %}
+                {% set label = item.source_label if not item.ai_check else item.ai_check_label %}
+                {% if label %}<span class="source-tag source-{{ label|replace('.', '-') }}">{{ t(label) }}</span>{% endif %}</div></div>
+              {% endif %}
+              {% if r.certainty == 'EXCEPTION' %}<p class="card-note">{{ t('card.exception_note') }}</p>{% endif %}
+              <footer class="card-actions">
+                {% for action in r.allowed_actions %}
+                <button type="button" class="btn {{ 'btn-primary' if action != 'REJECT' else 'btn-outline' }}" data-quick="{{ action }}" aria-pressed="false">{{ t('quick.' ~ action) }}</button>
+                {% endfor %}
+                <span class="cell-decision"><span class="decision decision-none">{{ t('decision.NONE') }}</span></span>
+                <button type="button" class="btn btn-ghost open">{{ t('card.details') }}</button>
+              </footer>
+            </article>
+            {% endfor %}
+          </div>
           <p class="no-results" id="no-results" hidden>{{ t('table.no_results') }}</p>
         </div>
       </section>
