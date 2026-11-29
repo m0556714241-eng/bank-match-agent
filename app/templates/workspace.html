@@ -143,7 +143,7 @@
             {% for ins in view.brief.insights %}
             <li><button type="button" class="brief-item" data-tx-ids="{{ ins.tx_ids|join(',') }}" {% if not ins.tx_ids %}disabled{% endif %}>
               <span class="insight-kind kind-{{ ins.kind|lower }}">{{ t('insight.' ~ ins.kind) }}</span>
-              <span class="brief-text">{{ ins.text|bidi }}</span>
+              <span class="brief-text">{{ ins.text|bidi }}{% if ins.verify_by %}<span class="verify"><strong>{{ t('brief.verify') }}:</strong> {{ ins.verify_by|bidi }}</span>{% endif %}</span>
               <span class="cite" dir="ltr">{{ ins.fact_ids|join(' · ') }}</span>
             </button></li>
             {% endfor %}
@@ -297,6 +297,10 @@
           {% if r.sentence %}
           <div class="explanation">{{ icon('spark') }}<div><p><span class="sr-only">{{ t('detail.explanation') }}: </span>{{ r.sentence|bidi }}</p>
             {% if item.source_label %}<span class="source-tag source-{{ item.source_label|replace('.', '-') }}">{{ t(item.source_label) }}</span>{% endif %}</div></div>
+          {% endif %}
+          {% if item.investigation %}
+          <div class="explanation ai-check">{{ icon('spark') }}<div><p><strong>{{ t('detail.investigation') }}:</strong> {{ item.investigation|bidi }}</p>
+            <span class="source-tag source-{{ item.investigation_label|replace('.', '-') }}">{{ t(item.investigation_label) }}</span></div></div>
           {% endif %}
           {% if item.ai_check %}
           <div class="explanation ai-check">{{ icon('spark') }}<div><p><strong>{{ t('detail.check') }}:</strong> {{ item.ai_check|bidi }}</p>

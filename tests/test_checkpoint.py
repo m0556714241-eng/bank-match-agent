@@ -61,10 +61,14 @@ OBJECTS = [
         checks={"TX-1": "כדאי לוודא"},
         brief=DailyBrief(
             facts=(Fact("F1", FactKind.RUN_TOTALS, "", (), {"total": "6"}),),
-            insights=(Insight(InsightKind.PATTERN, "תובנה", ("F1",), ("TX-1",)),),
+            insights=(
+                Insight(InsightKind.PATTERN, "תובנה", ("F1",), ("TX-1",)),
+                Insight(InsightKind.HYPOTHESIS, "השערה", ("F1",), (), "איך לאמת"),
+            ),
             priorities=(PriorityItem("TX-1", PriorityTier.RISK, "נימוק", ("F1",), False),),
         ),
         stats=InsightStats(3, 2, 1, {"RAW_VALUE": 1}),
+        investigations={"TX-2": "הצעה לבירור"},
     ),
 ]
 
@@ -113,3 +117,4 @@ def test_explanations_saved_before_stage_8_still_load():
     restored = make_serializer().loads_typed(("msgpack", data))
     assert restored == ExplanationResult({"TX-1": "משפט"}, "סיכום", ("TX-1",), True)
     assert restored.origins == {} and restored.brief is None and restored.stats is None  # ברירות המחדל
+    assert restored.investigations == {}

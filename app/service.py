@@ -17,7 +17,7 @@ from src.graph.checkpoint import open_checkpointer
 from src.graph.run_registry import RunRegistry
 from src.graph.state import ApprovalRow, Decision, TxResult
 from src.graph.toolbox import Toolbox, build_toolbox
-from src.llm.explain import CHECK_PREFIX, SUMMARY_KEY, ExplanationResult, TextOrigin, TextSource
+from src.llm.explain import CHECK_PREFIX, INVESTIGATE_PREFIX, SUMMARY_KEY, ExplanationResult, TextOrigin, TextSource
 from src.llm.insights import RejectCode
 
 
@@ -126,4 +126,6 @@ def _row_view(row: ApprovalRow, result: TxResult | None, explanations: Explanati
         source_label=source_label(_origin(explanations, row.tx_id)),
         ai_check=explanations.checks.get(row.tx_id, "") if explanations else "",
         ai_check_label=source_label(_origin(explanations, CHECK_PREFIX + row.tx_id)),
+        investigation=explanations.investigations.get(row.tx_id, "") if explanations else "",
+        investigation_label=source_label(_origin(explanations, INVESTIGATE_PREFIX + row.tx_id)),
     )

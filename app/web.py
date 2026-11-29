@@ -25,7 +25,7 @@ from src.graph.state import ApprovalAction, Decision
 
 DECISION_PREFIX = "decision-"  # שם שדה בטופס: decision-<tx_id> = APPROVE / REJECT / APPLY_TO_OLDEST
 CURRENCY_SYMBOLS = {"ILS": "₪", "USD": "$", "EUR": "€"}  # סימני מטבע לתצוגה
-LTR_RUN = re.compile(r"[A-Za-z0-9€$₪][A-Za-z0-9€$₪.,%:/()\-\s]*[A-Za-z0-9%)]|[A-Za-z0-9]")  # רצף לטיני/מספרי בתוך עברית
+LTR_RUN = re.compile(r"[A-Za-z0-9€$₪(][A-Za-z0-9€$₪.,%:/()\-\s]*[A-Za-z0-9%)]|[A-Za-z0-9]")  # רצף לטיני/מספרי בתוך עברית
 
 
 def create_app(service) -> Flask:

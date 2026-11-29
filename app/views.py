@@ -36,6 +36,8 @@ class RowView:
     source_label: str = ""  # מקור ההסבר: מפתח תווית (source.ai / source.rules / ...); "" = ריצה מלפני שלב 8
     ai_check: str = ""  # סבירה: "מה לבדוק" מהמודל - מוצג בנפרד מהמשפט העובדתי
     ai_check_label: str = ""  # מקור "מה לבדוק"
+    investigation: str = ""  # חריג: הצעת בירור חופשית מהמודל - מוצגת בנפרד מההסבר
+    investigation_label: str = ""  # מקור הצעת הבירור
 
     @property
     def tx_id(self) -> str:

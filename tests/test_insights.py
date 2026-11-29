@@ -329,3 +329,44 @@ def test_large_run_keeps_facts_and_prompt_bounded():
     assert "more)" in prompt  # רשימות התנועות בממצאים קוצרו
     fact = next(f for f in facts_large if f.kind == FactKind.AMOUNT_PENDING_REVIEW)
     assert len(fact.tx_ids) == sum(1 for i in large if i.match.certainty != Certainty.CERTAIN)  # הקישור - מול הרשימה המלאה
+
+
+# ---------- חופש אנליטי (ה-81) ----------
+
+
+def _hyp(text: str, fact_ids: list[str], verify_by: str = "") -> dict:
+    return {"kind": "HYPOTHESIS", "text": text, "fact_ids": fact_ids, "verify_by": verify_by}
+
+
+def test_hypothesis_needs_a_way_to_verify_not_hedge_words():
+    fee = _fact(FactKind.PROBABLE_BY_SIGNAL, ProbableSignal.BANK_FEE).fact_id
+    with pytest.raises(Rejected) as exc:
+        validate_insight(_hyp("הבנק המתווך גובה עמלה קבועה", [fee]), BY_ID)
+    assert exc.value.code == RejectCode.MISSING_VERIFICATION
+    insight = validate_insight(_hyp("הבנק המתווך גובה עמלה קבועה", [fee], "להשוות לדפי הבנק של החודש"), BY_ID)
+    assert insight.verify_by == "להשוות לדפי הבנק של החודש"  # מסומנת כהשערה במבנה, בלי לחפש "ייתכן"
+
+
+def test_number_word_matching_a_cited_count_is_accepted():
+    fee = _fact(FactKind.PROBABLE_BY_SIGNAL, ProbableSignal.BANK_FEE).fact_id  # count = 2
+    insight = validate_insight(_insight("PATTERN", "שתי ההעברות עם עמלה הגיעו מאותו לקוח", [fee], ["TX-02", "TX-05"]), BY_ID)
+    assert insight.text.startswith("שתי ההעברות")
+
+
+def test_ordinal_word_is_not_treated_as_a_count():
+    assert fill("ההעברה השנייה והשלישית דורשות בדיקה", {}) == "ההעברה השנייה והשלישית דורשות בדיקה"
+
+
+def test_customer_name_from_cited_fact_is_accepted():
+    customer = _fact(FactKind.CUSTOMER_CONCENTRATION, "C014").fact_id
+    names = ("גמא", "אלפא")
+    validate_insight(_insight("PATTERN", "רוב השורות הפתוחות של גמא", [customer]), BY_ID, names)
+    with pytest.raises(Rejected):  # אלפא לא בממצא שצוטט
+        validate_insight(_insight("PATTERN", "גם אלפא בבדיקה", [customer]), BY_ID, names)
+
+
+def test_free_recommendation_is_not_filtered_by_verbs():
+    """ההפרדה מהפעולה החשבונאית מבנית (שדה נפרד, בלי מסלול לנתונים) - לא רשימת מילים."""
+    fee = _fact(FactKind.PROBABLE_BY_SIGNAL, ProbableSignal.BANK_FEE).fact_id
+    text = "כדאי לבדוק את שתי העמלות יחד מול דף הבנק, ולרשום לעצמך אם הן חוזרות"
+    assert validate_insight(_insight("RECOMMENDATION", text, [fee]), BY_ID).text == text

@@ -70,7 +70,8 @@ class InsightKind(StrEnum):
     PATTERN = "PATTERN"  # דפוס משותף לכמה העברות
     ROOT_CAUSE = "ROOT_CAUSE"  # גורם מרכזי לחריגים / לאי-ודאות
     ATTENTION = "ATTENTION"  # מקרה שדורש תשומת לב
-    RECOMMENDATION = "RECOMMENDATION"  # המלצה מעשית
+    HYPOTHESIS = "HYPOTHESIS"  # השערה מקצועית: לא עובדה - עם ממצאים תומכים ודרך לאמת
+    RECOMMENDATION = "RECOMMENDATION"  # הצעה לבירור / לייעול / לטיפול מרוכז - טקסט חופשי, בלי סמכות חשבונאית
 
 
 class RejectCode(StrEnum):
@@ -84,6 +85,7 @@ class RejectCode(StrEnum):
     UNKNOWN_PLACEHOLDER = "UNKNOWN_PLACEHOLDER"  # מציין מקום של שדה שלא קיים בממצאים שצוטטו
     INVALID_REFERENCE = "INVALID_REFERENCE"  # ממצא / תנועה לא קיימים, או תנועה שלא קשורה לממצאים
     MISSING_CITATION = "MISSING_CITATION"  # תובנה בלי ממצא
+    MISSING_VERIFICATION = "MISSING_VERIFICATION"  # השערה בלי דרך לאמת אותה
     DISALLOWED_ACTION = "DISALLOWED_ACTION"  # פעולה / סוג תובנה שלא מותרים במקרה הזה
     DUPLICATE = "DUPLICATE"  # אותה תנועה פעמיים
     NOT_SENT_LIMIT = "NOT_SENT_LIMIT"  # לא כשל: החלטה מתוכננת - ריצה גדולה, השורה לא נשלחה להסבר אישי (מקור = TEMPLATE)
@@ -157,6 +159,7 @@ class Insight:
     text: str
     fact_ids: tuple[str, ...]
     tx_ids: tuple[str, ...]  # לקישור במסך: לחיצה מסננת את הטבלה לתנועות האלה
+    verify_by: str = ""  # השערה: איך לאמת אותה (שלב 8ב; "" בשאר הסוגים ובריצות ישנות)
 
     def __post_init__(self) -> None:
         freeze_sequences(self)
@@ -206,6 +209,7 @@ class InsightAnswer(BaseModel):
     text: str = Field(max_length=300, description="Hebrew, 1-2 sentences; numbers/names only as {Fx.field} placeholders")
     fact_ids: list[str] = Field(description="ids of the facts this insight is based on (at least one)")
     tx_ids: list[str] = Field(default_factory=list, description="transactions the insight is about; each must appear in a cited fact")
+    verify_by: str = Field(default="", max_length=250, description="HYPOTHESIS only: how the accountant can verify it")
 
 
 class PriorityAnswer(BaseModel):
@@ -345,25 +349,37 @@ def brief_prompt(facts: tuple[Fact, ...], policy) -> str:
 PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_.]+)\}")
 _DIGIT = re.compile(r"\d")
 _CURRENCY = re.compile(r"[₪$€£]|(?<![A-Za-z])(?:ILS|USD|EUR|GBP|NIS)(?![A-Za-z])")  # מטבע - רק בתוך ערך מושתל
-_NUMBER_WORDS = re.compile(
-    r"(?<![֐-׿])[והבלמכש]?"
-    r"(שתיים|שניים|שני|שתי|שלוש|שלושה|ארבע|ארבעה|חמש|חמישה|שש|שישה|שבע|שבעה|שמונה|תשע|תשעה|"
-    r"עשר|עשרה|עשרים|שלושים|ארבעים|חמישים|מאה|מאות|אלף|אלפים|מיליון)"
-    r"(?![֐-׿])"
+NUMBER_WORDS: dict[str, int] = {  # מילות מספר שמציגות נתון כמותי ("אחת" לא כאן - היא בעיקר מילה רגילה)
+    "שתיים": 2, "שניים": 2, "שני": 2, "שתי": 2, "שלוש": 3, "שלושה": 3, "ארבע": 4, "ארבעה": 4,
+    "חמש": 5, "חמישה": 5, "שש": 6, "שישה": 6, "שבע": 7, "שבעה": 7, "שמונה": 8, "תשע": 9, "תשעה": 9,
+    "עשר": 10, "עשרה": 10, "עשרים": 20, "שלושים": 30, "מאה": 100, "אלף": 1000,
+}
+_HEB = "\u0590-\u05FF"  # טווח האותיות העבריות
+_NUMBER_WORD = re.compile(  # תחילית ו/ב/ל/מ/כ/ש מותרת; עם ה' הידיעה ("השני") זה סדר ולא כמות - לא נבדק
+    rf"(?<![{_HEB}])([ובלמכש]?)(" + "|".join(sorted(NUMBER_WORDS, key=len, reverse=True)) + rf")(?![{_HEB}])"
 )
 
 
 def fill(text: str, values: Mapping[str, str], names: Iterable[str] = ()) -> str:
-    """משתיל ערכים מחושבים במקום מצייני מקום. מספר או שם לקוח שהמודל כתב בעצמו -> פסילה."""
+    """
+    משתיל ערכים מחושבים במקום מצייני מקום. ניסוח חופשי מותר; נתון כמותי או פיננסי - רק מהקוד:
+    - ספרות וסימני מטבע: אסורים - סכום, כמות ומזהה מגיעים רק ממציין מקום.
+    - מילת מספר ("שתי העמלות"): מותרת אם היא שווה לכמות באחד הממצאים שצוטטו.
+    - שם לקוח: מותר אם הוא מופיע בממצאים שצוטטו.
+    """
     if not text.strip():
         raise Rejected(RejectCode.MISSING_IN_ANSWER)
     bare = PLACEHOLDER.sub("", text)  # הטקסט בלי מצייני המקום
-    if _DIGIT.search(bare) or _NUMBER_WORDS.search(bare):
+    if _DIGIT.search(bare):
         raise Rejected(RejectCode.RAW_VALUE, "number")
     if _CURRENCY.search(bare):  # "₪{F2.total_EUR}" - מטבע שהמודל הוסיף ליד ערך במטבע אחר
         raise Rejected(RejectCode.RAW_VALUE, "currency")
-    if any(name and name in bare for name in names):  # שם לקוח - רק דרך {customer} / {Fx.customer}
-        raise Rejected(RejectCode.RAW_VALUE, "customer name")
+    counts = {int(v) for v in values.values() if v.isdigit()}  # הכמויות בממצאים שצוטטו
+    if any(NUMBER_WORDS[m.group(2)] not in counts for m in _NUMBER_WORD.finditer(bare)):
+        raise Rejected(RejectCode.RAW_VALUE, "number word not in cited facts")
+    cited = set(values.values())
+    if any(name and name in bare and name not in cited for name in names):  # לקוח שלא בממצאים שצוטטו
+        raise Rejected(RejectCode.RAW_VALUE, "customer name not in cited facts")
     unknown = [key for key in PLACEHOLDER.findall(text) if key not in values]
     if unknown:
         raise Rejected(RejectCode.UNKNOWN_PLACEHOLDER, f"{len(unknown)} unknown placeholder(s)")
@@ -425,8 +441,14 @@ def validate_insight(raw: object, facts_by_id: Mapping[str, Fact], names: Iterab
         raise Rejected(RejectCode.DISALLOWED_ACTION, "root cause without a reason fact")  # גורם = רק סיבה שהמנוע קבע
     if answer.kind == InsightKind.ATTENTION and not answer.tx_ids:
         raise Rejected(RejectCode.DISALLOWED_ACTION, "attention without transactions")
-    text = fill(answer.text, cited_values(answer.fact_ids, facts_by_id), names)
-    return Insight(answer.kind, text, tuple(answer.fact_ids), tuple(dict.fromkeys(answer.tx_ids)))
+    values = cited_values(answer.fact_ids, facts_by_id)
+    text = fill(answer.text, values, names)
+    verify_by = ""
+    if answer.kind == InsightKind.HYPOTHESIS:  # השערה מסומנת במבנה (הסוג), לא במילות הסתייגות - וחייבת דרך לאמת
+        if not answer.verify_by.strip():
+            raise Rejected(RejectCode.MISSING_VERIFICATION)
+        verify_by = fill(answer.verify_by, values, names)
+    return Insight(answer.kind, text, tuple(answer.fact_ids), tuple(dict.fromkeys(answer.tx_ids)), verify_by)
 
 
 def merge_priorities(

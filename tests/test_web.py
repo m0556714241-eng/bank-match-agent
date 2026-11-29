@@ -208,6 +208,12 @@ def test_parse_decisions_rejects_unknown_tx():
         parse_decisions({"decision-TX-99999": "APPROVE"}, [r.row for r in ROWS], "רחל")
 
 
+def test_parenthesized_number_is_isolated_whole():
+    from app.web import isolate_ltr
+
+    assert '<bdi dir="ltr">(1)</bdi>' in str(isolate_ltr("חריג אחד (1) היום"))
+
+
 def test_ltr_runs_are_isolated_and_escaped():
     from app.web import isolate_ltr
 
@@ -220,7 +226,10 @@ def test_ltr_runs_are_isolated_and_escaped():
 
 BRIEF = DailyBrief(
     facts=(Fact("F4", FactKind.PROBABLE_BY_SIGNAL, "BANK_FEE", ("TX-00007",), {"count": "1", "adjustments_EUR": "28.00 EUR"}),),
-    insights=(Insight(InsightKind.PATTERN, "העמלה נגבתה בהעברה מחו״ל", ("F4",), ("TX-00007",)),),
+    insights=(
+        Insight(InsightKind.PATTERN, "העמלה נגבתה בהעברה מחו״ל", ("F4",), ("TX-00007",)),
+        Insight(InsightKind.HYPOTHESIS, "ייתכן שהבנק המתווך גובה עמלה קבועה", ("F4",), (), "להשוות לדפי הבנק"),
+    ),
     priorities=(PriorityItem("TX-90010", PriorityTier.EXCEPTION, "תשלום חלקי בלי מספר חשבונית", (), False),),
 )
 
@@ -233,6 +242,7 @@ def test_daily_brief_links_every_item_to_its_transactions(service, client):
     assert html.count('data-tx-ids="TX-00007"') == 2  # התובנה + הממצא
     assert 'data-tx-ids="TX-90010"' in html  # פריט בסדר הטיפול
     assert 'id="pin-chip"' in html  # "מוצגות רק ההעברות של הפריט שנבחר"
+    assert "השערה" in html and "איך לאמת" in html and "להשוות לדפי הבנק" in html  # השערה מסומנת, עם דרך לאמת
 
 
 def test_old_run_without_brief_shows_summary_only(client):
@@ -245,8 +255,10 @@ def test_detail_shows_text_source_and_ai_check_apart(service, client):
     rows = list(ROWS)
     rows[2] = replace(rows[2], source_label="source.rules", ai_check="כדאי לוודא את העמלה מול דף הבנק",
                       ai_check_label="source.ai")
-    rows[4] = replace(rows[4], source_label="source.ai_unavailable")
+    rows[4] = replace(rows[4], source_label="source.ai_unavailable", investigation="לבקש מהלקוח פירוט תשלומים",
+                      investigation_label="source.ai")
     service.rows = rows
     html = client.get(f"/?run={RUN}").get_data(as_text=True)
     assert "הסבר מבוסס כללים" in html and "מה לבדוק" in html and "כדאי לוודא את העמלה מול דף הבנק" in html
     assert "ניתוח AI לא זמין · מוצג הסבר מבוסס כללים" in html
+    assert "הצעה לבירור" in html and "לבקש מהלקוח פירוט תשלומים" in html

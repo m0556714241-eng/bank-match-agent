@@ -48,6 +48,7 @@ from src.llm.insights import (
 MAX_TOKENS = 8000  # הסברי החריגים + בדיקות הסבירות + הסיכום היומי בתשובה אחת (ה-80)
 SUMMARY_KEY = "SUMMARY"  # המזהה של הסיכום ברשימת המשפטים שהוחלפו ובמקורות
 CHECK_PREFIX = "check:"  # מפתח המקור של תובנת AI לסבירה: "check:TX-00004"
+INVESTIGATE_PREFIX = "investigate:"  # מפתח המקור של הצעת בירור בחריג: "investigate:TX-00010"
 
 # ---------- התבניות (שלב 1) ----------
 
@@ -90,30 +91,42 @@ SUMMARY_TEMPLATE = (
 
 # ---------- הוראות למודל (שלב 3) ----------
 
-SYSTEM_PROMPT = """You are a senior accountant's analyst. You review today's bank reconciliation run
-and help the accountant decide what to do first. Write in clear, professional Hebrew.
+SYSTEM_PROMPT = """You are a senior accountant's analyst. You review today's bank reconciliation run,
+find what matters, and help the accountant plan the day. Write in clear, professional Hebrew.
 
-You receive: a list of FACTS computed by the system (each with an id like F3, its transactions and fields),
+You receive: FACTS computed by the system (each with an id like F3, its transactions and fields),
 the EXCEPTIONS (with their fields and allowed next steps) and the PROBABLE matches (with fields and allowed checks).
 
-Hard rules:
-- Never write a number, amount, currency, date, percent, invoice id or customer name yourself - not in digits and not in words.
-  Write a placeholder instead: for facts {F3.count}, {F3.total_ILS}; for a transaction line {amount}, {invoice}, {customer}.
-  Use only placeholders of fields you were given. The system inserts the exact values.
+You are free to analyse: connect several facts, point out patterns, draw conclusions, raise professional
+hypotheses and suggest how to investigate or work more efficiently (for example handling similar cases together).
+
+Rules for data - the system checks these:
+- Never write digits, amounts, currency symbols, dates, percents or invoice ids yourself.
+  Use a placeholder instead: for facts {F3.count}, {F3.total_ILS}; for a transaction line {amount}, {invoice}, {customer}.
+  Use only placeholder names you were given. The system inserts the exact values.
+- A number in words ("שתי העמלות") is fine only if it equals a count in a fact you cite.
+- A customer name is fine only if it appears in a fact you cite (or use the placeholder).
 - Every insight, priority and the overview must cite the facts it relies on (fact_ids).
   Mention a transaction (tx_ids) only if it appears in one of the facts you cite.
-- Do not invent reasons, trends or facts. A root cause must be a reason that appears in a cited fact.
-- Never compare amounts in different currencies. Never recommend amounts, postings or accounting decisions.
+- Compare amounts only when they are in the same currency and come from cited facts.
+
+Rules for authority:
+- A hypothesis is kind HYPOTHESIS, never a PATTERN or ROOT_CAUSE. Give its supporting facts and, in verify_by,
+  how the accountant can check it.
+- A root cause must be a reason that appears in a cited fact.
+- You advise; the accountant decides. Do not tell the accountant to post, credit, apply or change amounts -
+  suggest what to check or clarify instead.
 - next_step and check must be chosen from the allowed values given for that line.
 
 What to write:
-- exceptions: for every exception line - the problem, the missing information, and the next step.
+- exceptions: for every exception line - the problem, the missing information, the next step,
+  and optionally an investigation suggestion in free text.
 - probable_checks: for every probable line - which check to do and one short sentence why.
 - brief.overview: 2-3 sentences - the state of today's run.
-- brief.insights: up to MAX_INSIGHTS - patterns shared by several transfers, main causes of exceptions and uncertainty,
-  cases that need special attention, and practical recommendations.
-- brief.priorities: up to MAX_PRIORITIES pending transactions in the order the accountant should handle them, each with a reason.
-  Risk flags (RISK_FLAG facts) always come first."""
+- brief.insights: up to MAX_INSIGHTS - patterns across facts, main causes, hypotheses, cases that need attention,
+  and suggestions for investigation or more efficient work.
+- brief.priorities: up to MAX_PRIORITIES pending transactions in the order the accountant should handle them,
+  each with a reason. Risk flags (RISK_FLAG facts) always come first."""
 
 # ---------- קודים ומבנים ----------
 
@@ -240,6 +253,7 @@ class ExplanationResult:
     checks: dict[str, str] = field(default_factory=dict)  # סבירה -> "מה לבדוק" (תובנת AI, בנפרד מהמשפט העובדתי)
     brief: DailyBrief | None = None  # הסיכום היומי: ממצאים, תובנות, סדר טיפול
     stats: InsightStats | None = None  # כמה פריטים המודל כתב / הוצגו / נפסלו ולמה
+    investigations: dict[str, str] = field(default_factory=dict)  # חריג -> הצעת בירור חופשית (בנפרד מההסבר)
 
     def __post_init__(self) -> None:
         freeze_sequences(self)  # tuple נשאר tuple גם אחרי טעינה מקובץ השמירה (ה-71)
@@ -252,6 +266,7 @@ class ExceptionLine(BaseModel):
     problem: str = Field(max_length=200, description="Hebrew: what the problem is; placeholders only")
     missing_info: str = Field(max_length=150, description="Hebrew: what information is missing to decide")
     next_step: NextStep = Field(description="one of the allowed next steps for this line")
+    investigation: str = Field(default="", max_length=250, description="optional: Hebrew free-text suggestion what to investigate")
 
 
 class ProbableLine(BaseModel):
@@ -316,9 +331,17 @@ def template_summary(totals: RunTotals) -> str:
 
 
 def line_values(item: ExplainItem, policy: MatchPolicy) -> dict[str, str]:
-    """השדות שהמודל יכול להשתיל בשורה הזו: העובדות של המנוע + סכום, לקוח, הפרשים וסף השער."""
+    """השדות שהמודל יכול להשתיל בשורה הזו: העובדות של המנוע + סכום, לקוח, הפרשים וספים מהמדיניות."""
     values = {k: v for k, v in _template_fields(item).items() if k != "duplicate" and v}
+    if not item.customer_name:  # בלי לקוח מזוהה - אין {customer} (אחרת המודל כותב "של הלקוח" כאילו ידוע)
+        values.pop("customer", None)
+    invoices = values.get("invoices", "")
+    if "invoice" not in values and invoices and "," not in invoices:  # מיפוי מפורש: חשבונית אחת בלבד -> {invoice}
+        values["invoice"] = invoices
     values["fx_tolerance"] = f"{(policy.fx_diff_tolerance * 100).normalize()}%"  # "2%" - לא מספר שהמודל ממציא
+    fee_limit = policy.fee_limits.get(item.tx.money.currency)
+    if fee_limit is not None:
+        values["fee_limit"] = str(fee_limit)  # תקרת העמלה במטבע של ההעברה
     return values
 
 
@@ -337,10 +360,7 @@ def allowed_checks(item: ExplainItem) -> tuple[CheckType, ...]:
 
 def exception_sentence(raw: object, item: ExplainItem, policy: MatchPolicy) -> str:
     """חריג אחד: מבנה -> פעולה מותרת -> השתלה. מחזיר את המשפט המוכן להצגה."""
-    try:
-        line = ExceptionLine.model_validate(raw)
-    except ValidationError as exc:
-        raise Rejected(RejectCode.INVALID_STRUCTURE) from exc
+    line = _exception_line(raw)
     if line.next_step not in allowed_next_steps(item):
         raise Rejected(RejectCode.DISALLOWED_ACTION, f"{line.next_step} for {item.match.exception_reason}")
     values = line_values(item, policy)
@@ -348,6 +368,24 @@ def exception_sentence(raw: object, item: ExplainItem, policy: MatchPolicy) -> s
     problem = fill(line.problem, values, names)
     missing = fill(line.missing_info, values, names)
     return f"{problem.rstrip('.')}. חסר: {missing.rstrip('.')}. מומלץ: {NEXT_STEP_TEXT[line.next_step]}."
+
+
+def exception_investigation(raw: object, item: ExplainItem, policy: MatchPolicy) -> str:
+    """הצעת הבירור החופשית של חריג ("" = לא נכתבה). רק השתלת ערכים - בלי רשימת פעלים:
+    ההפרדה מהפעולה החשבונאית מבנית - זה טקסט בשדה נפרד, בלי שום מסלול לשינוי נתון או החלטה."""
+    text = _exception_line(raw).investigation
+    if not text.strip():
+        return ""
+    names = (item.customer_name,) if item.customer_name else ()
+    return fill(text, line_values(item, policy), names)
+
+
+def _exception_line(raw: object) -> ExceptionLine:
+    """עזר: שורת חריג לפי הסכמה, או פסילה."""
+    try:
+        return ExceptionLine.model_validate(raw)
+    except ValidationError as exc:
+        raise Rejected(RejectCode.INVALID_STRUCTURE) from exc
 
 
 def probable_check(raw: object, item: ExplainItem, policy: MatchPolicy) -> str:
@@ -410,7 +448,7 @@ def explain_run(
         code = RejectCode.OUTPUT_TRUNCATED if call.stop_reason == "max_tokens" else RejectCode.INVALID_STRUCTURE
         return fallback_explanations(items, totals, policy, code=code, call=call, intake_count=intake_count)
 
-    tally, replaced, checks = _Tally(), [], {}
+    tally, replaced, checks, investigations = _Tally(), [], {}, {}
     exc_answers = _by_tx(answer.get("exceptions"), {i.tx.tx_id for i in sent_exc}, tally)
     for item in exceptions:
         tx_id = item.tx.tx_id
@@ -426,6 +464,16 @@ def explain_run(
         except Rejected as rej:
             origins[tx_id] = TextOrigin(TextSource.FALLBACK, rej.code, rej.detail)
             replaced.append(tx_id)
+            tally.fail(rej.code)
+            continue
+        try:  # הצעת הבירור - פריט נפרד: אם נפסלה, ההסבר עצמו נשאר
+            investigation = exception_investigation(exc_answers[tx_id], item, policy)
+            if investigation:
+                investigations[tx_id] = investigation
+                origins[INVESTIGATE_PREFIX + tx_id] = TextOrigin(TextSource.LLM)
+                tally.ok()
+        except Rejected as rej:
+            origins[INVESTIGATE_PREFIX + tx_id] = TextOrigin(TextSource.FALLBACK, rej.code, rej.detail)
             tally.fail(rej.code)
 
     prob_answers = _by_tx(answer.get("probable_checks"), {i.tx.tx_id for i in sent_prob}, tally)
@@ -453,6 +501,7 @@ def explain_run(
     return ExplanationResult(
         sentences, summary, tuple(replaced),
         origins=origins, llm_call=call, checks=checks, brief=brief, stats=tally.stats(),
+        investigations=investigations,
     )
 
 

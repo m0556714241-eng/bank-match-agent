@@ -35,6 +35,7 @@ from src.llm.explain import (
     TextOrigin,
     TextSource,
     allowed_next_steps,
+    line_values,
     compute_totals,
     explain_run,
 
@@ -324,7 +325,7 @@ def test_exception_is_rendered_with_injected_values():
     ("line", "code"),
     [
         (_exc(problem="שולמו 510 ₪ בלי מספר חשבונית"), RejectCode.RAW_VALUE),  # מספר שהמודל כתב
-        (_exc(problem="בטא שיווק שילמה בלי חשבונית"), RejectCode.RAW_VALUE),  # שם שהמודל כתב
+        (_exc(problem="שלוש חשבוניות פתוחות ללקוח"), RejectCode.RAW_VALUE),  # מילת מספר שאין כמותה בשורה
         (_exc(problem="{open_total} פתוח"), RejectCode.UNKNOWN_PLACEHOLDER),  # שדה שאין בשורה הזו
         (_exc(step="CHECK_DUPLICATE"), RejectCode.DISALLOWED_ACTION),  # פעולה שלא מותרת לחלקי בלי מספר
     ],
@@ -334,6 +335,33 @@ def test_invalid_exception_line_falls_back_to_template(line, code):
     assert result.sentences["TX-2"] == template_sentence(ITEMS[1])
     assert result.origins["TX-2"] == TextOrigin(TextSource.FALLBACK, code, result.origins["TX-2"].detail)
     assert result.replaced == ("TX-2",)
+
+
+def test_own_customer_name_and_natural_language_are_accepted():
+    result = _explain(FakeModel(_run_answer([_exc(problem="בטא שיווק שילמה סכום חלקי, ונראה שהיא משלמת בתשלומים")])))
+    assert result.origins["TX-2"].source == TextSource.LLM  # השם מופיע בשדות השורה; ניסוח חופשי מותר
+
+
+def test_investigation_is_kept_apart_and_dropped_alone():
+    good = _explain(FakeModel(_run_answer([_exc() | {"investigation": "לבקש מ{customer} את פירוט התשלומים הצפויים"}])))
+    assert good.investigations["TX-2"] == "לבקש מבטא שיווק את פירוט התשלומים הצפויים"
+    assert good.origins["investigate:TX-2"].source == TextSource.LLM
+    bad = _explain(FakeModel(_run_answer([_exc() | {"investigation": "לבדוק את 510 השקלים"}])))
+    assert "TX-2" not in bad.investigations and bad.origins["TX-2"].source == TextSource.LLM  # ההסבר נשאר
+    assert bad.origins["investigate:TX-2"].code == RejectCode.RAW_VALUE
+
+
+def test_line_fields_are_explicit_and_unambiguous():
+    no_customer = ExplainItem(_tx("TX-8", "300"), InvoiceMatch(certainty=Certainty.EXCEPTION,
+                              exception_reason=ExceptionReason.CUSTOMER_NOT_IDENTIFIED))
+    assert "customer" not in line_values(no_customer, POLICY)  # אין "של הלקוח" כשאין לקוח
+    single = ExplainItem(_tx("TX-9", "500"), InvoiceMatch(certainty=Certainty.PROBABLE, kind=MatchKind.BANK_FEE,
+                         evidence={"invoices": "INV-10031", "open_total": "525.00 ILS"}), "בטא שיווק")
+    assert line_values(single, POLICY)["invoice"] == "INV-10031"  # חשבונית אחת - מיפוי מפורש
+    assert line_values(single, POLICY)["fee_limit"] == "25.00 ILS"
+    several = ExplainItem(_tx("TX-9", "500"), InvoiceMatch(certainty=Certainty.PROBABLE, kind=MatchKind.COMBINATION,
+                          evidence={"invoices": "INV-1, INV-2"}), "בטא שיווק")
+    assert "invoice" not in line_values(several, POLICY)  # כמה חשבוניות - לא מנחשים
 
 
 def test_missing_exception_line_falls_back():
