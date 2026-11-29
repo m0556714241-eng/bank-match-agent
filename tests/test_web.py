@@ -11,7 +11,7 @@ from datetime import date
 
 import pytest
 
-from app.views import RowView, RunsByStage, RunView, started_at
+from app.views import NoBankFileError, RowView, RunsByStage, RunView, started_at
 from app.web import create_app, parse_decisions
 from src.adapters.interfaces import Adjustment, AdjustmentType, Certainty
 from src.domain.money import Money
@@ -73,7 +73,12 @@ class FakeService:
                        summary_label=self.summary_label, brief=self.brief)
 
     def start(self, run_date):
+        if run_date not in self.available_days():
+            raise NoBankFileError(run_date)
         return RUN
+
+    def available_days(self):
+        return [date(2026, 11, 9), date(2026, 11, 10)]
 
     def submit(self, run_id, decisions):
         if self.fail_with:
@@ -270,3 +275,16 @@ def test_detail_shows_text_source_and_ai_check_apart(service, client):
     assert "הסבר מבוסס כללים" in html and "מה לבדוק" in html and "כדאי לוודא את העמלה מול דף הבנק" in html
     assert "ניתוח AI לא זמין · מוצג הסבר מבוסס כללים" in html
     assert "הצעה לבירור" in html and "לבקש מהלקוח פירוט תשלומים" in html
+
+
+def test_day_without_bank_file_shows_a_clear_message(client):
+    response = client.post("/runs", data={"run_date": "2026-11-29", "csrf_token": _token(client)}, follow_redirects=True)
+    html = response.get_data(as_text=True)
+    assert "אין קובץ בנק ליום 29/11/2026" in html
+    assert "run=" not in response.request.url  # לא נוצרה ריצה
+
+
+def test_date_field_defaults_to_last_day_with_a_file(client):
+    html = client.get("/").get_data(as_text=True)
+    assert 'value="2026-11-10"' in html and 'min="2026-11-09"' in html
+    assert "יש קבצי בנק מ-09/11/2026 עד 10/11/2026" in html

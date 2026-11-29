@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from app.views import DONE, POSTING_STOPPED, WAITING, RowView, RunsByStage, RunView, started_at
+from app.views import DONE, POSTING_STOPPED, WAITING, NoBankFileError, RowView, RunsByStage, RunView, started_at
 from src.config import Settings
 from src.graph.build import build_run_graph, continue_posting, make_run_id, resume_run, run_config, start_run
 from src.graph.checkpoint import open_checkpointer
@@ -38,8 +38,15 @@ class ApprovalService:
             {WAITING: waiting, POSTING_STOPPED: stopped, DONE: history}.get(stage, history).append(run_id)
         return RunsByStage(waiting, stopped, history)
 
+    def available_days(self) -> list[date]:
+        """הימים שיש להם קובץ בנק - לשדה התאריך ולבדיקה לפני הרצה."""
+        return self._toolbox.bank.available_days()
+
     def start(self, run_date: date) -> str:
-        """מריץ יום בנק עד העצירה לאישור (קורא למודל האמיתי). מחזיר את מזהה הריצה."""
+        """מריץ יום בנק עד העצירה לאישור (קורא למודל האמיתי). מחזיר את מזהה הריצה.
+        אין קובץ בנק ליום הזה -> NoBankFileError, ולא נוצרת ריצה ריקה."""
+        if run_date not in self.available_days():
+            raise NoBankFileError(run_date)
         run_id = make_run_id(run_date)
         start_run(self._graph, self._toolbox, self._registry, run_date, run_id)
         return run_id

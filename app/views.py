@@ -22,6 +22,14 @@ NEEDS_ATTENTION = {  # תוצאות רישום שמנהלת החשבונות צ�
 }
 
 
+class NoBankFileError(Exception):
+    """אין קובץ בנק ליום שנבחר - לא מריצים (אחרת נוצרת ריצה ריקה שממתינה לאישור)."""
+
+    def __init__(self, run_date: date) -> None:
+        super().__init__(run_date)
+        self.run_date = run_date
+
+
 @dataclass(frozen=True)
 class RowView:
     """שורה במסך: שורת האישור שהגרף הכין + נתוני הבנק ואופן הזיהוי (לחלונית הפרטים)."""

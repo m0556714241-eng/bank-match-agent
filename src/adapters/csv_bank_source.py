@@ -61,6 +61,17 @@ class CsvBankSource:
         self._file_pattern = file_pattern
         self._date_tolerance = timedelta(days=date_tolerance_days)
 
+    def available_days(self) -> list[date]:
+        """הימים שיש להם קובץ בתיקייה, מהישן לחדש. קובץ ששמו לא בתבנית - לא נספר."""
+        prefix, _, suffix = self._file_pattern.partition("{day}")
+        days = []
+        for path in self._folder.glob(f"{prefix}*{suffix}"):
+            try:
+                days.append(date.fromisoformat(path.name[len(prefix):len(path.name) - len(suffix)]))
+            except ValueError:
+                continue
+        return sorted(days)
+
     def load_day(self, day: date) -> BankLoadResult:
         """כל התנועות של יום אחד, אחרי בדיקה. שורות פגומות - לרשימת שגיאות הקליטה."""
         path = self._folder / self._file_pattern.format(day=day.isoformat())

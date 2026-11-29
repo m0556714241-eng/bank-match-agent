@@ -114,3 +114,9 @@ def test_future_date_warns(tmp_path):
     src = _write(tmp_path, "TX-00042,2026-11-10,ACC-01,100,ILS,x\n")
     result = src.load_day(DAY)
     assert [w.code for w in result.warnings] == [IntakeWarningCode.DATE_OUT_OF_RANGE]
+
+
+def test_available_days_lists_only_files_in_the_pattern(tmp_path):
+    for name in ("bank_transactions_2026-11-10.csv", "bank_transactions_2026-11-09.csv", "bank_transactions_draft.csv", "notes.txt"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    assert CsvBankSource(tmp_path).available_days() == [date(2026, 11, 9), date(2026, 11, 10)]  # מסודר, בלי קבצים זרים

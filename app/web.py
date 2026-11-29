@@ -19,6 +19,7 @@ from datetime import date
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
 from markupsafe import Markup, escape
 
+from app.views import NoBankFileError
 from app.texts import translate
 from src.domain.money import Money
 from src.graph.state import ApprovalAction, Decision
@@ -64,8 +65,14 @@ def create_app(service) -> Flask:
         view = service.view(run_id) if run_id else None
         if run_id and view is None:
             flash(translate("msg.no_run"), "error")
+        days = service.available_days()
         return render_template(
-            "workspace.html", view=view, runs=service.runs_by_stage(), today=date.today().isoformat()
+            "workspace.html",
+            view=view,
+            runs=service.runs_by_stage(),
+            today=(days[-1] if days else date.today()).isoformat(),  # ברירת מחדל: היום האחרון שיש לו קובץ
+            first_day=days[0] if days else None,  # טווח הימים שיש להם קובץ - לשדה התאריך ולהסבר
+            last_day=days[-1] if days else None,
         )
 
     @app.post("/runs")
@@ -78,6 +85,9 @@ def create_app(service) -> Flask:
             return redirect(url_for("home"))
         try:
             run_id = service.start(run_date)
+        except NoBankFileError:  # הודעה ברורה במקום ריצה ריקה
+            flash(translate("msg.no_bank_file").format(day=format_day(run_date)), "warning")
+            return redirect(url_for("home"))
         except Exception:
             app.logger.exception("start_run failed for %s", run_date)  # הפרטים ביומן השרת, לא במסך
             flash(translate("msg.system"), "error")

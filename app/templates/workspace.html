@@ -62,7 +62,8 @@
     <form method="post" action="{{ url_for('start') }}" class="nav-form" data-busy="preparing">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label class="field-label" for="run_date">{{ t('nav.run_day') }}</label>
-      <input id="run_date" type="date" name="run_date" value="{{ today }}" required class="input">
+      <input id="run_date" type="date" name="run_date" value="{{ today }}" {% if first_day %}min="{{ first_day.isoformat() }}" max="{{ last_day.isoformat() }}"{% endif %} required class="input">
+      {% if first_day %}<p class="hint">{{ t('nav.days_range').format(first=first_day|day, last=last_day|day) }}</p>{% endif %}
       <button type="submit" class="btn btn-secondary">{{ icon('play') }}{{ t('nav.run_button') }}</button>
       <p class="hint">{{ t('nav.run_hint') }}</p>
     </form>

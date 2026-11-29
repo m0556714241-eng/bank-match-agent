@@ -182,6 +182,10 @@ class BankSource(Protocol):
         """כל התנועות של יום אחד, אחרי בדיקת תקינות."""
         ...
 
+    def available_days(self) -> list[date]:
+        """הימים שיש להם קובץ בנק, מהישן לחדש - כדי לא להריץ יום שאין לו קובץ."""
+        ...
+
 
 class LedgerStore(Protocol):
     """מערכת הנהלת החשבונות + הזיכרון של הסוכן. היום: SQLite. בעתיד: NetSuite."""

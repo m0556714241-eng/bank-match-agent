@@ -231,6 +231,8 @@ HE: dict[str, str] = {
     "msg.submitted": "ההחלטות נשלחו. תוצאות הרישום למטה.",
     "msg.continued": "הרישום הושלם.",
     "msg.bad_date": "תאריך לא תקין.",
+    "msg.no_bank_file": "אין קובץ בנק ליום {day}. בחרו יום שיש לו קובץ.",
+    "nav.days_range": "יש קבצי בנק מ-{first} עד {last}",
     "msg.no_run": "הריצה לא נמצאה.",
     "msg.need_approver": "יש למלא שם מאשר/ת לפני שליחה.",
     "msg.nothing": "לא נבחרה אף החלטה.",
