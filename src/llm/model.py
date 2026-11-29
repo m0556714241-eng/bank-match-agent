@@ -21,7 +21,7 @@ class MissingApiKeyError(RuntimeError):
 
 
 def make_chat_model(settings: Settings, max_tokens: int) -> ChatAnthropic:
-    """יוצר מודל Claude עם ההגדרות של הפרויקט. max_tokens שונה לכל צומת (300 / 4,000)."""
+    """יוצר מודל Claude עם ההגדרות של הפרויקט. max_tokens שונה לכל צומת (300 / 8,000)."""
     if not settings.anthropic_api_key:
         raise MissingApiKeyError("חסר ANTHROPIC_API_KEY בקובץ .env")
 
@@ -31,7 +31,8 @@ def make_chat_model(settings: Settings, max_tokens: int) -> ChatAnthropic:
         model=settings.anthropic_model,  # מ-.env, לא בקוד (ה-62)
         api_key=settings.anthropic_api_key,  # מ-.env, לא נשמר במצב הגרף
         max_tokens=max_tokens,  # תקרת אורך התשובה (ה-64)
-        temperature=0,  # אותה תנועה -> אותה תשובה (ה-66)
+        # temperature לא נשלח: claude-sonnet-5-5 מקבל רק את ברירת המחדל (נמצא באבחון 09/11, מעדכן את ה-66).
+        # העקביות מגיעה מהפלט המובנה, מבדיקת כל פריט ומהגיבוי לתבנית.
         timeout=REQUEST_TIMEOUT_SECONDS,  # הבקשה עצמה נקטעת אחרי 60 שניות
         max_retries=0,  # ניסיון חוזר רק במקום אחד - ב-RetryPolicy של הצומת (ה-66)
     )

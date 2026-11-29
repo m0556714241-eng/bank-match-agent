@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ t('page.title') }} · {{ t('app.name') }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+{%- macro icon(name) -%}
+<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+{%- if name == 'bank' %}<path d="M3 10h18M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18M12 3l9 5H3z"/>
+{%- elif name == 'clock' %}<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+{%- elif name == 'alert' %}<path d="M12 9v4M12 17h.01M10.3 3.9 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>
+{%- elif name == 'history' %}<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l4 2"/>
+{%- elif name == 'play' %}<path d="M6 4l14 8-14 8z"/>
+{%- elif name == 'spark' %}<path d="M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4z"/>
+{%- elif name == 'search' %}<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>
+{%- elif name == 'check' %}<path d="M5 12l5 5L20 7"/>
+{%- elif name == 'x' %}<path d="M6 6l12 12M18 6 6 18"/>
+{%- elif name == 'up' %}<path d="M6 15l6-6 6 6"/>
+{%- elif name == 'down' %}<path d="M6 9l6 6 6-6"/>
+{%- elif name == 'chev' %}<path d="M15 6l-6 6 6 6"/>
+{%- endif %}</svg>
+{%- endmacro %}
+
+<header class="topbar">
+  <div class="topbar-brand">
+    <span class="logo" aria-hidden="true">BM</span>
+    <span class="topbar-name" dir="ltr">{{ t('app.name') }}</span>
+    <span class="topbar-sep" aria-hidden="true"></span>
+    <span class="topbar-company">{{ t('app.company') }}</span>
+  </div>
+  {% if view %}
+  <div class="topbar-run">
+    <span class="mono" dir="ltr">{{ view.run_id }}</span>
+    <span class="stage-pill stage-{{ view.stage|lower }}">{{ t('stage.' ~ view.stage) }}</span>
+  </div>
+  {% endif %}
+</header>
+
+<div class="shell">
+
+  {# ================= תפריט צד ================= #}
+  <nav class="sidebar" aria-label="ניווט ראשי">
+    <a class="nav-item {{ 'active' if not view }}" href="{{ url_for('home') }}">{{ icon('bank') }}<span>{{ t('nav.workspace') }}</span></a>
+
+    {% for key, ico, items in [('nav.waiting', 'clock', runs.waiting), ('nav.stopped', 'alert', runs.stopped), ('nav.history', 'history', runs.history)] %}
+    <div class="nav-group">
+      <div class="nav-group-head">{{ icon(ico) }}<span>{{ t(key) }}</span><span class="count">{{ items|length }}</span></div>
+      {% if items %}
+      <ul class="run-list">
+        {% for run in items[:8] %}
+        <li><a href="{{ url_for('home', run=run) }}" class="mono {{ 'active' if view and view.run_id == run }}" dir="ltr" {% if view and view.run_id == run %}aria-current="page"{% endif %}>{{ run }}</a></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+    {% endfor %}
+
+    <div class="nav-divider"></div>
+    <form method="post" action="{{ url_for('start') }}" class="nav-form" data-busy="preparing">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="field-label" for="run_date">{{ t('nav.run_day') }}</label>
+      <input id="run_date" type="date" name="run_date" value="{{ today }}" required class="input">
+      <button type="submit" class="btn btn-secondary">{{ icon('play') }}{{ t('nav.run_button') }}</button>
+      <p class="hint">{{ t('nav.run_hint') }}</p>
+    </form>
+
+    {% if view and view.stage == 'WAITING' %}
+    <div class="nav-divider"></div>
+    <div class="nav-form">
+      <label class="field-label" for="approver">{{ t('nav.approver') }}</label>
+      <input id="approver" name="approver" form="decisions-form" type="text" class="input" placeholder="{{ t('nav.approver_placeholder') }}" autocomplete="name" required>
+      <p class="hint">{{ t('nav.approver_note') }}</p>
+    </div>
+    {% endif %}
+  </nav>
+
+  {# ================= אזור עבודה ================= #}
+  <main class="main" id="main">
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+      <div class="alert alert-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">{{ message }}</div>
+      {% endfor %}
+    {% endwith %}
+
+    {% if not view %}
+      <section class="empty-state">
+        <div class="empty-icon">{{ icon('bank') }}</div>
+        <h1>{{ t('empty.title') }}</h1>
+        <p>{{ t('empty.body') }}</p>
+      </section>
+    {% else %}
+
+    {# ---------- כותרת ---------- #}
+    <div class="page-head">
+      <div>
+        <h1>{{ t('page.title') }}</h1>
+        <div class="page-meta">
+          {{ t('run.bank_day') }} <span dir="ltr">{{ view.run_date|day }}</span>
+          {% if view.started_at %} · {{ t('run.started') }} <span dir="ltr">{{ view.started_at|day }} {{ view.started_at.strftime('%H:%M') }}</span>{% endif %}
+        </div>
+      </div>
+      {% set steps = [('steps.load', 'done'), ('steps.match', 'done'), ('steps.explain', 'done'),
+                      ('steps.approval', 'current' if view.stage == 'WAITING' else 'done'),
+                      ('steps.posting', 'todo' if view.stage == 'WAITING' else ('error' if view.stage == 'POSTING_STOPPED' else 'done'))] %}
+      <ol class="steps" aria-label="שלבי הריצה">
+        {% for key, state in steps %}
+        <li class="step step-{{ state }}" {% if state == 'current' %}aria-current="step"{% endif %}>
+          {% if state == 'done' %}{{ icon('check') }}{% elif state == 'error' %}{{ icon('alert') }}{% endif %}<span>{{ t(key) }}</span>
+        </li>
+        {% endfor %}
+      </ol>
+    </div>
+
+    {# ---------- מדדים ---------- #}
+    <section class="kpis" aria-label="מדדים">
+      <div class="kpi"><span class="kpi-label">{{ t('kpi.loaded') }}</span><span class="kpi-value">{{ view.loaded }}</span></div>
+      <div class="kpi"><span class="kpi-label">{{ t('kpi.certain') }}</span><span class="kpi-value tone-certain">{{ view.count('CERTAIN') }}</span></div>
+      <div class="kpi"><span class="kpi-label">{{ t('kpi.probable') }}</span><span class="kpi-value tone-probable">{{ view.count('PROBABLE') }}</span></div>
+      <div class="kpi"><span class="kpi-label">{{ t('kpi.exceptions') }}</span><span class="kpi-value tone-exception">{{ view.count('EXCEPTION') }}</span></div>
+      <div class="kpi"><span class="kpi-label">{{ t('kpi.filtered') }}</span><span class="kpi-value tone-muted">{{ view.filtered }}</span></div>
+      <div class="kpi kpi-wide"><span class="kpi-label">{{ t('kpi.proposed') }}</span>
+        {% for m in view.proposed_totals %}<span class="kpi-money" dir="ltr">{{ m|money }}</span>{% else %}<span class="kpi-money">—</span>{% endfor %}
+      </div>
+    </section>
+
+    {% if view.summary %}
+    <section class="brief" aria-label="{{ t('insights.title') }}">
+      <div class="brief-head">{{ icon('spark') }}<strong>{{ t('insights.title') }}</strong>
+        {% if view.summary_label %}<span class="source-tag source-{{ view.summary_label|replace('.', '-') }}">{{ t(view.summary_label) }}</span>{% endif %}
+      </div>
+      <p class="brief-overview">{{ view.summary|bidi }}</p>
+
+      {% if view.brief and (view.brief.insights or view.brief.priorities) %}
+      <div class="brief-grid">
+        {% if view.brief.insights %}
+        <div class="brief-col">
+          <h3 class="brief-title">{{ t('brief.ai') }}</h3>
+          <ul class="brief-list">
+            {% for ins in view.brief.insights %}
+            <li><button type="button" class="brief-item" data-tx-ids="{{ ins.tx_ids|join(',') }}" {% if not ins.tx_ids %}disabled{% endif %}>
+              <span class="insight-kind kind-{{ ins.kind|lower }}">{{ t('insight.' ~ ins.kind) }}</span>
+              <span class="brief-text">{{ ins.text|bidi }}</span>
+              <span class="cite" dir="ltr">{{ ins.fact_ids|join(' · ') }}</span>
+            </button></li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+        {% if view.brief.priorities %}
+        <div class="brief-col">
+          <h3 class="brief-title">{{ t('brief.priorities') }}</h3>
+          <ol class="brief-list priority-list">
+            {% for p in view.brief.priorities %}
+            <li><button type="button" class="brief-item" data-tx-ids="{{ p.tx_id }}">
+              <span class="tier tier-{{ p.tier|int }}">{{ t('tier.' ~ (p.tier|int)) }}</span>
+              <bdi class="mono" dir="ltr">{{ p.tx_id }}</bdi>
+              <span class="brief-text">{{ p.reason|bidi }}</span>
+            </button></li>
+            {% endfor %}
+          </ol>
+        </div>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      {% if view.brief and view.brief.facts %}
+      <details class="facts">
+        <summary>{{ t('brief.facts') }} <span class="tab-count">{{ view.brief.facts|length }}</span></summary>
+        <ul class="facts-list">
+          {% for f in view.brief.facts %}
+          <li><button type="button" class="brief-item fact-item" data-tx-ids="{{ f.tx_ids|join(',') }}" {% if not f.tx_ids %}disabled{% endif %}>
+            <span class="cite" dir="ltr">{{ f.fact_id }}</span>
+            <span class="fact-kind">{{ t('fact.' ~ f.kind) }}</span>
+            <span class="fact-values">{% for key, value in f.values.items() %}{% set base = key if key.startswith('identified') else key.split('_')[0] %}<span class="fact-value"><span class="fact-label">{{ t('field.' ~ base) }}</span> {{ value|bidi }}</span>{% endfor %}</span>
+          </button></li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if view.intake_issues %}
+    <details class="intake">
+      <summary>{{ icon('alert') }}{{ view.intake_issues|length }} {{ t('intake.title') }}</summary>
+      <ul>{% for issue in view.intake_issues %}<li>{{ issue.message|bidi }}</li>{% endfor %}</ul>
+    </details>
+    {% endif %}
+
+    {# ================= ממתינה לאישור: סביבת העבודה ================= #}
+    {% if view.stage == 'WAITING' %}
+    <div class="workspace" id="workspace">
+
+      <section class="panel table-panel" aria-label="העברות לאישור">
+        <div class="toolbar">
+          <div class="tabs" role="tablist">
+            {% for key, filter, n in [('tab.all', 'ALL', view.rows|length), ('tab.certain', 'CERTAIN', view.count('CERTAIN')), ('tab.probable', 'PROBABLE', view.count('PROBABLE')), ('tab.exceptions', 'EXCEPTION', view.count('EXCEPTION'))] %}
+            <button type="button" role="tab" class="tab" data-filter="{{ filter }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ t(key) }} <span class="tab-count">{{ n }}</span></button>
+            {% endfor %}
+          </div>
+          <div class="toolbar-tools">
+            <label class="search">{{ icon('search') }}<span class="sr-only">{{ t('search.label') }}</span>
+              <input type="search" id="search" placeholder="{{ t('search.placeholder') }}" autocomplete="off"></label>
+            {% if view.count('CERTAIN') %}<button type="button" class="btn btn-outline" id="select-certain">{{ t('select.all_certain') }}</button>{% endif %}
+          </div>
+        </div>
+
+        <div class="pin-chip" id="pin-chip" hidden>{{ icon('spark') }}<span>{{ t('brief.pinned') }}</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="pin-clear">{{ t('brief.clear') }}</button></div>
+        <div class="table-wrap">
+          <table class="grid" id="rows">
+            <thead>
+              <tr>
+                <th class="col-check"><span class="sr-only">בחירה</span></th>
+                <th>{{ t('col.tx') }}</th>
+                <th>{{ t('col.customer') }}</th>
+                <th><button type="button" class="sort" data-sort="amount">{{ t('col.amount') }}</button></th>
+                <th>{{ t('col.invoices') }}</th>
+                <th><button type="button" class="sort" data-sort="certainty">{{ t('col.certainty') }}</button></th>
+                <th>{{ t('col.kind') }}</th>
+                <th><button type="button" class="sort" data-sort="decision">{{ t('col.decision') }}</button></th>
+                <th class="col-open"><span class="sr-only">{{ t('col.details') }}</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in view.rows %}{% set r = item.row %}
+              <tr class="row" tabindex="0"
+                  data-tx="{{ r.tx_id }}" data-certainty="{{ r.certainty }}"
+                  data-amount="{{ r.bank_amount.amount }}" data-currency="{{ r.bank_amount.currency }}"
+                  data-money="{{ r.bank_amount|money }}" data-customer="{{ r.customer_name or t('row.unknown_customer') }}"
+                  data-allowed="{{ r.allowed_actions|join(',') }}"
+                  data-search="{{ (r.tx_id ~ ' ' ~ (r.customer_name or '') ~ ' ' ~ item.bank_text ~ ' ' ~ (r.lines|map(attribute='invoice_id')|join(' ')))|lower }}">
+                <td class="col-check">
+                  {% if r.certainty == 'CERTAIN' and 'APPROVE' in r.allowed_actions %}
+                  <input type="checkbox" class="pick" aria-label="{{ t('decision.APPROVE') }} {{ r.tx_id }}">
+                  {% endif %}
+                </td>
+                <td class="mono" dir="ltr">{{ r.tx_id }}</td>
+                <td class="cell-customer">{% if r.customer_name %}{{ r.customer_name }}{% else %}<span class="muted">{{ t('row.unknown_customer') }}</span>{% endif %}</td>
+                <td class="num" dir="ltr">{{ r.bank_amount|money }}</td>
+                <td class="mono invoices" dir="ltr">{{ r.lines|map(attribute='invoice_id')|join(', ') or '—' }}</td>
+                <td><span class="certainty certainty-{{ r.certainty|lower }}"><span class="dot" aria-hidden="true"></span>{{ t('certainty.' ~ r.certainty) }}</span></td>
+                <td class="cell-kind">{{ t('kind.' ~ item.kind) if item.kind else t('reason.' ~ item.reason) if item.reason else '' }}</td>
+                <td class="cell-decision"><span class="decision decision-none">{{ t('decision.NONE') }}</span></td>
+                <td class="col-open"><button type="button" class="icon-btn open" aria-label="{{ t('row.open') }} {{ r.tx_id }}">{{ icon('chev') }}</button></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          <p class="no-results" id="no-results" hidden>{{ t('table.no_results') }}</p>
+        </div>
+      </section>
+
+      {# ---------- חלונית פרטים ---------- #}
+      <aside class="panel detail-panel" id="detail-panel" aria-label="פרטי התאמה" aria-live="polite">
+        <div class="detail-empty" id="detail-empty">{{ t('detail.empty') }}</div>
+        {% for item in view.rows %}{% set r = item.row %}
+        <section class="detail" data-detail="{{ r.tx_id }}" hidden>
+          <header class="detail-head">
+            <div>
+              <div class="detail-title">{{ r.customer_name or t('row.unknown_customer') }}</div>
+              <div class="mono muted" dir="ltr">{{ r.tx_id }}</div>
+            </div>
+            <div class="detail-nav">
+              <button type="button" class="icon-btn" data-nav="prev" aria-label="{{ t('detail.prev') }}">{{ icon('up') }}</button>
+              <button type="button" class="icon-btn" data-nav="next" aria-label="{{ t('detail.next') }}">{{ icon('down') }}</button>
+              <button type="button" class="icon-btn" data-nav="close" aria-label="{{ t('detail.close') }}">{{ icon('x') }}</button>
+            </div>
+          </header>
+
+          <div class="compare">
+            <div class="compare-box">
+              <div class="compare-title">{{ t('detail.bank') }}</div>
+              <dl>
+                <dt>{{ t('detail.bank_text') }}</dt><dd><bdi>{{ item.bank_text or '—' }}</bdi></dd>
+                <dt>{{ t('detail.reference') }}</dt><dd class="mono" dir="ltr">{{ r.tx_id }}</dd>
+                <dt>{{ t('detail.date') }}</dt><dd dir="ltr">{{ item.tx_date|day }}</dd>
+                <dt>{{ t('detail.account') }}</dt><dd class="mono" dir="ltr">{{ item.account_id }}</dd>
+              </dl>
+              <div class="compare-amount" dir="ltr">{{ r.bank_amount|money }}</div>
+            </div>
+            <div class="compare-box">
+              <div class="compare-title">{{ t('detail.proposal') }}</div>
+              <dl>
+                <dt>{{ t('detail.customer') }}</dt><dd>{{ r.customer_name or t('row.unknown_customer') }}</dd>
+                <dt>{{ t('detail.identified_by') }}</dt><dd>{{ t('identified.' ~ (item.identified_by or 'NONE')) }}</dd>
+                <dt>{{ t('detail.certainty') }}</dt><dd><span class="certainty certainty-{{ r.certainty|lower }}"><span class="dot" aria-hidden="true"></span>{{ t('certainty.' ~ r.certainty) }}</span></dd>
+                <dt>{{ t('col.kind') }}</dt><dd>{{ t('kind.' ~ item.kind) if item.kind else t('reason.' ~ item.reason) if item.reason else '—' }}</dd>
+              </dl>
+            </div>
+          </div>
+
+          {% if r.sentence %}
+          <div class="explanation">{{ icon('spark') }}<div><p><span class="sr-only">{{ t('detail.explanation') }}: </span>{{ r.sentence|bidi }}</p>
+            {% if item.source_label %}<span class="source-tag source-{{ item.source_label|replace('.', '-') }}">{{ t(item.source_label) }}</span>{% endif %}</div></div>
+          {% endif %}
+          {% if item.ai_check %}
+          <div class="explanation ai-check">{{ icon('spark') }}<div><p><strong>{{ t('detail.check') }}:</strong> {{ item.ai_check|bidi }}</p>
+            <span class="source-tag source-{{ item.ai_check_label|replace('.', '-') }}">{{ t(item.ai_check_label) }}</span></div></div>
+          {% endif %}
+
+          {% if r.lines %}
+          <table class="grid grid-compact">
+            <thead><tr><th>{{ t('detail.invoice') }}</th><th>{{ t('detail.before') }}</th><th>{{ t('detail.applied') }}</th><th>{{ t('detail.after') }}</th></tr></thead>
+            <tbody>
+              {% for ln in r.lines %}
+              <tr><td class="mono" dir="ltr">{{ ln.invoice_id }}</td><td class="num" dir="ltr">{{ ln.open_before|money }}</td>
+                  <td class="num" dir="ltr">{{ ln.applied|money }}</td><td class="num" dir="ltr">{{ ln.open_after|money }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+
+          {% if r.adjustments %}
+          <div class="adjustments">
+            <div class="compare-title">{{ t('detail.adjustments') }}</div>
+            {% for adj in r.adjustments %}
+            <div class="adj-row"><span>{{ t('adj.' ~ adj.type) }}</span><span class="num" dir="ltr">{{ adj.amount|money }}</span></div>
+            {% endfor %}
+          </div>
+          {% endif %}
+
+          <footer class="detail-actions">
+            {% for action in r.allowed_actions %}
+            <button type="button" class="btn {{ 'btn-primary' if action != 'REJECT' else 'btn-outline' }}" data-action="{{ action }}" aria-pressed="false">
+              {% if action == 'APPLY_TO_OLDEST' %}{{ t('action.APPLY_TO_OLDEST') }} <span class="mono" dir="ltr">{{ r.lines[0].invoice_id }}</span>{% else %}{{ t('action.' ~ action) }}{% endif %}
+            </button>
+            {% endfor %}
+            <button type="button" class="btn btn-ghost" data-action="LATER" aria-pressed="true">{{ t('action.LATER') }}</button>
+          </footer>
+        </section>
+        {% endfor %}
+      </aside>
+    </div>
+
+    {# ---------- סרגל פעולות ---------- #}
+    <div class="action-bar" role="region" aria-label="סיכום החלטות">
+      <span>{{ t('bar.approve') }}: <strong id="n-approve">0</strong></span>
+      <span>{{ t('bar.manual') }}: <strong id="n-manual">0</strong></span>
+      <span>{{ t('bar.none') }}: <strong id="n-none">{{ view.rows|length }}</strong></span>
+      <span class="bar-total">{{ t('bar.total') }}: <strong id="bar-total" dir="ltr">—</strong></span>
+      <button type="button" class="btn btn-primary btn-lg" id="open-review">{{ t('bar.review') }}</button>
+    </div>
+
+    <form method="post" id="decisions-form" action="{{ url_for('submit', run_id=view.run_id) }}" data-busy="posting">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div id="decision-fields"></div>
+    </form>
+
+    {# ---------- חלון סקירה ---------- #}
+    <dialog class="dialog" id="review" aria-labelledby="review-title">
+      <header class="dialog-head">
+        <h2 id="review-title">{{ t('review.title') }}</h2>
+        <div class="muted" id="review-approver"></div>
+      </header>
+      <div class="dialog-body">
+        <div class="review-kpis">
+          <div class="kpi"><span class="kpi-label">{{ t('review.will_post') }}</span><span class="kpi-value tone-certain" id="r-approve">0</span></div>
+          <div class="kpi"><span class="kpi-label">{{ t('review.manual') }}</span><span class="kpi-value" id="r-manual">0</span></div>
+          <div class="kpi"><span class="kpi-label">{{ t('review.none') }}</span><span class="kpi-value tone-muted" id="r-none">0</span></div>
+        </div>
+        <div class="table-wrap review-table">
+          <table class="grid grid-compact">
+            <thead><tr><th>{{ t('col.tx') }}</th><th>{{ t('col.customer') }}</th><th>{{ t('col.amount') }}</th><th>{{ t('col.decision') }}</th></tr></thead>
+            <tbody id="review-rows"></tbody>
+          </table>
+        </div>
+        <div class="review-total"><span>{{ t('review.total') }}</span><strong id="r-total" dir="ltr">—</strong></div>
+        <p class="hint">{{ t('review.note') }}</p>
+        <p class="alert alert-error" id="review-error" hidden></p>
+      </div>
+      <footer class="dialog-actions">
+        <button type="button" class="btn btn-primary btn-lg" id="confirm-submit">{{ t('review.submit') }}</button>
+        <button type="button" class="btn btn-outline btn-lg" id="close-review">{{ t('review.back') }}</button>
+      </footer>
+    </dialog>
+    {% endif %}
+
+    {# ================= הרישום נעצר ================= #}
+    {% if view.stage == 'POSTING_STOPPED' %}
+    <section class="panel stopped">
+      <h2>{{ icon('alert') }}{{ t('stopped.title') }}</h2>
+      <p>{{ t('stopped.body') }}</p>
+      <form method="post" action="{{ url_for('continue_posting', run_id=view.run_id) }}" data-busy="posting">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-primary btn-lg">{{ t('stopped.button') }}</button>
+      </form>
+    </section>
+    {% endif %}
+
+    {# ================= תוצאות הרישום ================= #}
+    {% if view.stage == 'DONE' and view.postings %}
+    {% set rc = view.result_counts %}{% set attention = rc.attention %}
+    <section class="results" id="results">
+      <div class="results-head">
+        <h2>{{ t('results.title') }}</h2>
+        <div class="banner {{ 'banner-warning' if attention else 'banner-success' }}" role="status">
+          {{ icon('alert' if attention else 'check') }}{{ t('results.attention_banner' if attention else 'results.ok_banner') }}
+        </div>
+      </div>
+      <section class="kpis kpis-5">
+        <div class="kpi"><span class="kpi-label">{{ t('results.posted') }}</span><span class="kpi-value tone-certain">{{ rc.posted }}</span></div>
+        <div class="kpi"><span class="kpi-label">{{ t('results.attention') }}</span><span class="kpi-value tone-exception">{{ attention }}</span></div>
+        <div class="kpi"><span class="kpi-label">{{ t('results.manual') }}</span><span class="kpi-value">{{ rc.manual }}</span></div>
+        <div class="kpi"><span class="kpi-label">{{ t('results.pending') }}</span><span class="kpi-value tone-muted">{{ rc.pending }}</span></div>
+        <div class="kpi kpi-wide"><span class="kpi-label">{{ t('results.posted_total') }}</span>
+          {% for m in view.posted_totals %}<span class="kpi-money" dir="ltr">{{ m|money }}</span>{% else %}<span class="kpi-money">—</span>{% endfor %}
+        </div>
+      </section>
+      <section class="panel">
+        <div class="toolbar">
+          <div class="tabs" role="tablist">
+            <button type="button" role="tab" class="tab" data-result-filter="ALL" aria-selected="true">{{ t('results.all') }} <span class="tab-count">{{ view.postings|length }}</span></button>
+            <button type="button" role="tab" class="tab" data-result-filter="ATTENTION" aria-selected="false">{{ t('results.filter_attention') }} <span class="tab-count">{{ attention + rc.manual + rc.pending }}</span></button>
+            <button type="button" role="tab" class="tab" data-result-filter="POSTED" aria-selected="false">{{ t('results.filter_posted') }} <span class="tab-count">{{ rc.posted }}</span></button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="grid" id="results-table">
+            <thead><tr><th>{{ t('col.tx') }}</th><th>{{ t('col.customer') }}</th><th>{{ t('col.amount') }}</th><th>{{ t('results.col_result') }}</th><th>{{ t('results.col_receipt') }}</th><th>{{ t('results.col_detail') }}</th></tr></thead>
+            <tbody>
+              {% for p in view.postings %}{% set item = view.row(p.tx_id) %}
+              {% set group = 'POSTED' if p.status in ('POSTED', 'ALREADY_POSTED') else 'ATTENTION' %}
+              <tr data-group="{{ group }}" class="{{ 'row-attention' if p.status in ('CHANGED_SINCE_SHOWN', 'CONFLICTS_WITH_EXISTING', 'CONTROL_FAILED') }}">
+                <td class="mono" dir="ltr">{{ p.tx_id }}</td>
+                <td>{{ item.row.customer_name if item and item.row.customer_name else t('row.unknown_customer') }}</td>
+                <td class="num" dir="ltr">{{ item.row.bank_amount|money if item else '' }}</td>
+                <td><span class="status status-{{ p.status|lower }}">{{ t('status.' ~ p.status) }}</span></td>
+                <td class="mono" dir="ltr">{{ p.receipt_id or '' }}</td>
+                <td class="cell-detail">{{ p.detail|bidi }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <p class="hint">{{ t('results.report_note') }}</p>
+    </section>
+    {% endif %}
+
+    {% endif %}
+  </main>
+</div>
+
+<div class="busy" id="busy" hidden role="status" aria-live="assertive">
+  <div class="busy-box"><span class="spinner" aria-hidden="true"></span><span id="busy-text"></span></div>
+</div>
+
+<script>
+  window.BM_TEXT = {
+    preparing: {{ t('busy.preparing')|tojson }}, posting: {{ t('busy.posting')|tojson }},
+    APPROVE: {{ t('decision.APPROVE')|tojson }}, REJECT: {{ t('decision.REJECT')|tojson }},
+    APPLY_TO_OLDEST: {{ t('decision.APPLY_TO_OLDEST')|tojson }}, NONE: {{ t('decision.NONE')|tojson }},
+    needApprover: {{ t('review.need_approver')|tojson }}, nothing: {{ t('review.nothing')|tojson }},
+    approverPrefix: {{ t('nav.approver')|tojson }}
+  };
+</script>
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>

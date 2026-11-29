@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -28,6 +29,8 @@ from src.graph.run_registry import RunBusyError, RunRegistry, RunStatus
 from src.graph.state import ApprovalAction, Decision
 from src.graph.toolbox import Toolbox
 from src.llm.customer_llm import MODEL_UNAVAILABLE_REASON
+from src.llm.explain import SUMMARY_KEY, TextSource
+from src.llm.insights import RejectCode
 
 SETTINGS = load_settings()  # נתיבי קבצי הקלט האמיתיים של הפרויקט
 DAY_ONE = date(2026, 11, 8)  # היום הראשון: 6 העברות, 3 מהן תקבולים
@@ -44,13 +47,14 @@ class FakeModel:
         self.answer = answer  # התשובה הקבועה
         self.calls = 0  # כמה פעמים קראו לו
 
-    def with_structured_output(self, schema):
+    def with_structured_output(self, schema, include_raw=False):
         fake = self
 
         class _Runner:
             def invoke(self, messages):
                 fake.calls += 1
-                return schema(**fake.answer)  # Pydantic בודק את התשובה כמו מול מודל אמיתי
+                parsed = schema(**fake.answer)  # Pydantic בודק את התשובה כמו מול מודל אמיתי
+                return {"raw": None, "parsed": parsed, "parsing_error": None} if include_raw else parsed
 
         return _Runner()
 
@@ -65,7 +69,7 @@ class FailingModel:
     def __init__(self):
         self.calls = 0
 
-    def with_structured_output(self, schema):
+    def with_structured_output(self, schema, include_raw=False):
         fake = self
 
         class _Runner:
@@ -77,7 +81,14 @@ class FailingModel:
 
 
 UNKNOWN_ANSWER = {"customer_id": "UNKNOWN", "reason": "לא ברור", "quote": "", "matched_name": ""}  # זיהוי: "לא יודע"
-EMPTY_EXPLAIN = {"lines": [], "summary": ""}  # הסברים: ריק -> הכל חוזר לתבניות (צפוי ויציב)
+EMPTY_EXPLAIN = {"brief": {"overview": "", "overview_fact_ids": []}}  # הסברים: ריק -> הכל חוזר לתבניות (צפוי ויציב)
+RICH_EXPLAIN = {  # הסברים עם תמונת מצב ותובנה - לבדיקה שצומת ההסברים לא משנה החלטות
+    "brief": {
+        "overview": "טופלו {F1.total} תנועות.",
+        "overview_fact_ids": ["F1"],
+        "insights": [{"kind": "RECOMMENDATION", "text": "כדאי להתחיל מהשורות הממתינות.", "fact_ids": ["F1"]}],
+    }
+}
 
 
 # ---------- סביבת בדיקה ----------
@@ -301,8 +312,49 @@ def test_explain_model_failure_uses_templates_once(env):
     assert failing.calls == 3  # 3 ניסיונות ואז תוכנית החירום
     assert prepare_runs == 1  # הכנת המסך רצה פעם אחת בלבד
     state = graph.get_state(run_config(run_id))
-    assert state.values["explanations"].model_failed  # הכל מתבניות
+    explanations = state.values["explanations"]
+    assert explanations.model_failed  # הכל מתבניות
     assert "human_approval" in state.next  # והריצה עדיין עצרה לאישור כרגיל
+    summary = explanations.origins[SUMMARY_KEY]  # הסיבה נשמרה (Observability)
+    assert summary.source == TextSource.FALLBACK and summary.code == RejectCode.MODEL_ERROR
+    assert summary.detail.startswith("ModelOutage")
+    assert explanations.llm_call.attempts == 3 and explanations.llm_call.input_tokens is None
+    assert explanations.brief.facts  # הממצאים מחושבים גם בלי מודל
+
+
+def test_config_error_is_not_retried(env):
+    class MisconfiguredModel(FailingModel):
+        def with_structured_output(self, schema, include_raw=False):
+            fake = self
+
+            class _Runner:
+                def invoke(self, messages):
+                    fake.calls += 1
+                    raise ValueError("`temperature` is not supported")  # כמו התקלה של 09/11
+
+            return _Runner()
+
+    model = MisconfiguredModel()
+    run_id = _run_id(DAY_ONE)
+    start_run(build_run_graph(env["checkpointer"]), _toolbox(env["ledger"], explain=model), env["registry"], DAY_ONE, run_id)
+    explanations = build_run_graph(env["checkpointer"]).get_state(run_config(run_id)).values["explanations"]
+    assert model.calls == 1 and explanations.llm_call.attempts == 1  # שגיאת הגדרה - אין טעם לנסות שוב
+    assert explanations.origins[SUMMARY_KEY].detail.startswith("ValueError")
+
+
+def test_explanations_never_change_accounting_decisions(env, tmp_path):
+    plain = start_run(build_run_graph(env["checkpointer"]), _toolbox(env["ledger"]), env["registry"], DAY_ONE,
+                      _run_id(DAY_ONE))
+    other = open_checkpointer(tmp_path / "other.db")
+    rich = start_run(build_run_graph(other), _toolbox(env["ledger"], explain=FakeModel(RICH_EXPLAIN)),
+                     RunRegistry(tmp_path / "other.db"), DAY_ONE, _run_id(DAY_ONE))
+    other.conn.close()
+
+    def decisions(result: dict) -> list:  # כל מה שמנהלת החשבונות מאשרת - בלי המשפט
+        return [replace(row, sentence="") for row in result["__interrupt__"][0].value["rows"]]
+
+    assert decisions(rich) == decisions(plain)
+    assert rich["__interrupt__"][0].value["summary"] == "טופלו 6 תנועות."  # ההסבר כן השתנה
 
 
 # ---------- 11: המשך אחרי "קריסה" ----------

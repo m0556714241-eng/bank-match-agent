@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from src.domain.money import Currency, Money
+from src.engine.results import ExceptionReason
 
 
 @dataclass(frozen=True)
@@ -44,3 +45,17 @@ class MatchPolicy:
     withholding_tolerance: Decimal = Decimal("1")  # סטייה מותרת בניכוי במקור (ביחידת מטבע)
     fx_match_tolerance: Decimal = Decimal("0.04")  # זיהוי חשבונית במט"ח: עד 4% מהצפוי (מרווח המרה של בנקים)
     fx_diff_tolerance: Decimal = Decimal("0.02")  # בקרה על הפרש שער: עד 2% = סבירה, מעל = חריג
+
+    # ---------- הסברים והסיכום היומי (ה-80) ----------
+    risk_exception_reasons: tuple[ExceptionReason, ...] = (  # חריגים שהם "דגל סיכון": כסף עלול להירשם למקום הלא נכון
+        ExceptionReason.INVOICE_CONFLICT,
+        ExceptionReason.AMBIGUOUS_MATCH,
+        ExceptionReason.OVERPAYMENT,
+    )
+    duplicate_is_risk: bool = True  # חשד לתשלום כפול (possible_duplicate_of) = דגל סיכון
+    max_exceptions_sent: int = 40  # ריצה גדולה: עד כמה חריגים מקבלים הסבר אישי מהמודל (השאר - תבנית, בכוונה)
+    max_probables_sent: int = 40  # ועד כמה סבירות מקבלות "מה לבדוק"
+    max_insights: int = 5  # תובנות בסיכום היומי
+    max_priorities: int = 7  # פריטים בסדר הטיפול (דגלי סיכון נכנסים תמיד, גם מעבר לזה)
+    max_customer_facts: int = 5  # ממצאי "לקוח בכמה שורות": רק הלקוחות עם הכי הרבה שורות
+    max_fact_tx_in_prompt: int = 30  # בהודעה למודל: עד כמה מזהי תנועות לכל ממצא (הקישור נבדק מול הרשימה המלאה)

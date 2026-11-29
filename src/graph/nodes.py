@@ -45,7 +45,9 @@ from src.graph.state import (
 )
 from src.graph.toolbox import Toolbox
 from src.llm.customer_llm import fallback_suggestion, suggest_customer
-from src.llm.explain import ExplainItem, compute_totals, explain_run, fallback_explanations
+from src.llm.explain import ExplainItem, LlmCallStats, compute_totals, explain_run, fallback_explanations
+from src.graph.retry import attempts_made
+from src.observability import log_customer_llm_fallback, log_explanations, sanitize_detail
 
 # ---------- צמתי התת-גרף: העברה אחת ----------
 
@@ -85,6 +87,7 @@ def llm_identify_node(state: TxState, runtime: Runtime[Toolbox]) -> dict:
 
 def llm_identify_failed(state: TxState, error: NodeError) -> Command:
     """תוכנית החירום של צומת המודל: כל הניסיונות נכשלו ← "לא יודע" ← ממשיכים לאימות (ה-66)."""
+    log_customer_llm_fallback(state["tx"].tx_id, error.error)  # רק שורת לוג - בלי שינוי בהתנהגות
     return Command(
         update={"llm": fallback_suggestion()},  # "לא יודע - המודל לא היה זמין" -> לשדה llm
         goto="verify_llm_customer",  # ממשיכים לאימות (שיחזיר "לא אומת" -> חריג)
@@ -182,25 +185,42 @@ def collect_results_node(state: RunState, runtime: Runtime[Toolbox]) -> dict:
 
 
 def explain_node(state: RunState, runtime: Runtime[Toolbox]) -> dict:
-    """משפט לכל שורה וסיכום ריצה: הצעות מתבנית, חריגים וסיכום מהמודל + בדיקת מספרים (ה-69)."""
+    """הסברים וסיכום יומי: תבניות + ממצאים מהקוד, קריאה אחת למודל, בדיקה של כל פריט (ה-69, ה-80)."""
     tools = runtime.context  # ארגז הכלים
     items, filtered = _explain_inputs(state)  # השורות להסבר + כמה סוננו
+    info = runtime.execution_info  # מידע מ-LangGraph על הניסיון הנוכחי
     result = explain_run(
-        tools.explain_model,  # המודל להסברים (Claude, 4,000 טוקנים)
+        tools.explain_model,  # המודל להסברים (Claude, 8,000 טוקנים)
         items,  # השורות
         compute_totals(items, filtered),  # מספרי הסיכום - הקוד סופר
-        tools.policy,  # חוברת הנהלים (ספים מותרים במשפטים)
+        tools.policy,  # חוברת הנהלים (סף השער - שדה שמותר להשתיל)
+        intake_count=len(state.get("intake_issues", [])),  # לממצא "בעיות קליטה"
+        attempt=info.node_attempt if info else 1,  # מספר הניסיון (1-3) - לנתוני הקריאה
     )
-    return {"explanations": result}  # המשפטים והסיכום -> לשדה explanations
+    log_explanations(state["run_id"], result)  # הלוג הטכני: מקורות, פסילות, זמן, טוקנים
+    return {"explanations": result}  # המשפטים, הסיכום והתובנות -> לשדה explanations
 
 
-def explain_failed(state: RunState, error: NodeError) -> Command:
-    """תוכנית החירום של צומת ההסברים: כל הניסיונות נכשלו ← הכל מתבניות ← ממשיכים (ה-66)."""
+def explain_failed(state: RunState, error: NodeError, runtime: Runtime[Toolbox]) -> Command:
+    """תוכנית החירום של צומת ההסברים: כל הניסיונות נכשלו ← הכל מתבניות ← ממשיכים (ה-66). הסיבה נשמרת."""
     items, filtered = _explain_inputs(state)  # אותן שורות
-    return Command(
-        update={"explanations": fallback_explanations(items, compute_totals(items, filtered))},  # הכל מתבניות
-        goto="prepare_approval",  # ממשיכים להכנת מסך האישור
+    call = LlmCallStats(
+        model=getattr(runtime.context.explain_model, "model", None) or "unknown",
+        attempts=attempts_made(error.error),  # 1 בשגיאת הגדרה, 3 בתקלה זמנית
+        latency_ms=None,  # לא היה ניסיון מוצלח למדוד
+        input_tokens=None,
+        output_tokens=None,
     )
+    result = fallback_explanations(
+        items,
+        compute_totals(items, filtered),
+        runtime.context.policy,  # סיווג הסיכונים והתקרות - לממצאים ולסדר הטיפול מהכללים
+        detail=sanitize_detail(error.error),  # סוג השגיאה והודעתה, מסוננים
+        call=call,
+        intake_count=len(state.get("intake_issues", [])),
+    )
+    log_explanations(state["run_id"], result)  # כאן נכתבת שורת ה-WARNING עם הסיבה
+    return Command(update={"explanations": result}, goto="prepare_approval")  # ממשיכים להכנת מסך האישור
 
 
 def prepare_approval_node(state: RunState, runtime: Runtime[Toolbox]) -> dict:
@@ -264,7 +284,13 @@ def _explain_inputs(state: RunState) -> tuple[list[ExplainItem], int]:
     names = state["customer_names"]  # מזהה -> שם
     results = state["checked_results"]  # התוצאות אחרי בדיקת ההתנגשות
     items = [
-        ExplainItem(r.tx, r.match, names.get(r.match.customer_id or ""))  # העברה + החלטה + שם הלקוח
+        ExplainItem(
+            r.tx,  # העברה
+            r.match,  # ההחלטה של המנוע
+            names.get(r.match.customer_id or ""),  # שם הלקוח
+            r.customer.identified_by if r.customer else None,  # איך זוהה - לממצאי לקוחות
+            bool(r.customer and r.customer.strong),  # זיהוי ודאי או משוער
+        )
         for r in results
         if r.match is not None
     ]

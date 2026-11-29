@@ -300,7 +300,12 @@ def _proposal(
         applications=tuple(Application(i.invoice_id, i.open_money) for i in group.invoices),
         adjustments=adjustments,
         notes=notes,
-        evidence={"invoices": group.ids, "open_total": str(group.total), "bank_amount": str(tx.money)},
+        evidence={
+            "invoices": group.ids,
+            "open_total": str(group.total),
+            "bank_amount": str(tx.money),
+            **({"alternatives": str(alternatives)} if alternatives else {}),  # כמה אפשרויות נוספות - נתון מובנה לסיכום היומי
+        },
     )
 
 

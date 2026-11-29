@@ -68,6 +68,12 @@ class RunRegistry:
         """משחרר את הנעילה: חזרה ל"מחכה" (נכשל / עצר שוב) או "הסתיימה"."""
         self._set(run_id, status)
 
+    def runs(self) -> list[tuple[str, RunStatus]]:
+        """כל הריצות הרשומות ומצבן, מהחדשה לישנה - לתפריט של מסך האישור (שלב 8)."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT run_id, status FROM run_registry ORDER BY updated_at DESC").fetchall()
+        return [(run_id, RunStatus(status)) for run_id, status in rows]
+
     def status(self, run_id: str) -> RunStatus | None:
         """מצב הריצה (None = לא רשומה). ישמש את מסך האישור (שלב 8) ואת הבדיקות."""
         with closing(self._connect()) as conn:

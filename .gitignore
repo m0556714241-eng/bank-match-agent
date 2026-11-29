@@ -20,3 +20,8 @@ _to_delete/
 .pytest_cache/
 data/memory/*.db-*
 data/output/*.db-*
+
+# הלוג הטכני של הסוכן (ה-80)
+data/logs/
+# לוגים של שרת Flask
+data/flask_*.log

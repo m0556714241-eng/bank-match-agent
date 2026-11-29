@@ -17,7 +17,21 @@ from src.domain.money import Money
 from src.engine.results import Candidate, CustomerMatch, CustomerOutcome, InvoiceMatch, MatchKind
 from src.graph.checkpoint import make_serializer, open_checkpointer
 from src.llm.customer_llm import LlmCustomerSuggestion
-from src.llm.explain import ExplanationResult, RunTotals
+import ormsgpack
+from langgraph.checkpoint.serde.jsonplus import EXT_CONSTRUCTOR_KW_ARGS
+
+from src.llm.explain import ExplanationResult, LlmCallStats, RunTotals, TextOrigin, TextSource
+from src.llm.insights import (
+    DailyBrief,
+    Fact,
+    FactKind,
+    Insight,
+    InsightKind,
+    InsightStats,
+    PriorityItem,
+    PriorityTier,
+    RejectCode,
+)
 
 FX_MATCH = InvoiceMatch(
     certainty=Certainty.PROBABLE,
@@ -39,6 +53,19 @@ OBJECTS = [
     LlmCustomerSuggestion("C002", "השם תואם"),
     RunTotals(5, 1, 1, 1, 2, (Money.of("10", "ILS"),)),
     ExplanationResult({"TX-1": "משפט"}, "סיכום", ("TX-2",)),
+    ExplanationResult(  # שלב 8: כל השדות החדשים
+        {"TX-1": "משפט"},
+        "סיכום",
+        origins={"TX-1": TextOrigin(TextSource.LLM), "SUMMARY": TextOrigin(TextSource.FALLBACK, RejectCode.RAW_VALUE)},
+        llm_call=LlmCallStats("claude-sonnet-5-5", 1, 1200, 3000, None, "tool_use"),
+        checks={"TX-1": "כדאי לוודא"},
+        brief=DailyBrief(
+            facts=(Fact("F1", FactKind.RUN_TOTALS, "", (), {"total": "6"}),),
+            insights=(Insight(InsightKind.PATTERN, "תובנה", ("F1",), ("TX-1",)),),
+            priorities=(PriorityItem("TX-1", PriorityTier.RISK, "נימוק", ("F1",), False),),
+        ),
+        stats=InsightStats(3, 2, 1, {"RAW_VALUE": 1}),
+    ),
 ]
 
 
@@ -76,3 +103,13 @@ def test_state_survives_restart(tmp_path):
     second.conn.close()
     assert restored == FX_MATCH
     assert isinstance(restored.applications, tuple)
+
+
+def test_explanations_saved_before_stage_8_still_load():
+    """ריצה שנשמרה לפני שלב 8: רק ארבעת השדות הישנים. נבנית כמו שהשומר שמר אותה אז (ה-80, סעיף 10)."""
+    old_fields = {"sentences": {"TX-1": "משפט"}, "summary": "סיכום", "replaced": ["TX-1"], "model_failed": True}
+    payload = ormsgpack.packb(["src.llm.explain", "ExplanationResult", old_fields])
+    data = ormsgpack.packb(ormsgpack.Ext(EXT_CONSTRUCTOR_KW_ARGS, payload))
+    restored = make_serializer().loads_typed(("msgpack", data))
+    assert restored == ExplanationResult({"TX-1": "משפט"}, "סיכום", ("TX-1",), True)
+    assert restored.origins == {} and restored.brief is None and restored.stats is None  # ברירות המחדל

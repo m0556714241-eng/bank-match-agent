@@ -48,6 +48,11 @@ class Settings:
     # ---------- שמירת מצב הגרף (שלב 6) ----------
     checkpoint_path: Path = PROJECT_ROOT / "data" / "memory" / "checkpoints.db"  # קובץ השמירה של הגרף - ריצות שעצרו לאישור (ה-71)
 
+    # ---------- לוג טכני (שלב 8, ה-80) - נפרד מיומן הביקורת ----------
+    log_path: Path = PROJECT_ROOT / "data" / "logs" / "agent.log"
+    log_max_bytes: int = 1_000_000  # גודל קובץ לפני החלפה (LOG_MAX_BYTES)
+    log_backup_count: int = 3  # כמה קבצים ישנים נשמרים (LOG_BACKUP_COUNT)
+
     @property
     def is_production(self) -> bool:
         return self.app_env == "production"
@@ -84,4 +89,6 @@ def load_settings(env_file: Path | None = None) -> Settings:
         anthropic_model=os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
         anthropic_api_key=os.getenv("ANTHROPIC_API_KEY") or None,  # שדה ריק = אין מפתח
         langsmith_project=os.getenv("LANGSMITH_PROJECT", "bank-match-agent"),
+        log_max_bytes=int(os.getenv("LOG_MAX_BYTES", "1000000")),
+        log_backup_count=int(os.getenv("LOG_BACKUP_COUNT", "3")),
     )

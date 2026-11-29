@@ -15,18 +15,14 @@ from langchain_core.runnables import RunnableConfig  # סוג מילון ההג�
 from langgraph.checkpoint.base import BaseCheckpointSaver  # הסוג הכללי של שומר (קובץ / זיכרון בבדיקות)
 from langgraph.graph import END, START, StateGraph  # בונה הגרף + צומתי הכניסה והיציאה
 from langgraph.graph.state import CompiledStateGraph  # הסוג של גרף אחרי קומפילציה
-from langgraph.types import Command, RetryPolicy  # הוראת חידוש + מדיניות ניסיונות חוזרים
+from langgraph.types import Command  # הוראת חידוש
 
 from src.graph import nodes, routing  # הצמתים (העבודה) ופונקציות הניתוב (ההחלטות)
 from src.graph.state import Decision, RunState, TxOutput, TxState  # הזיכרונות, סכמת הפלט, החלטה מהמסך
 from src.graph.run_registry import RunRegistry, RunStatus  # טבלת הריצות + נעילה לפי run_id (ה-76)
+from src.graph.retry import LLM_RETRY  # מדיניות הניסיונות החוזרים למודל (ה-66)
 from src.graph.toolbox import Toolbox  # ארגז הכלים שכל צומת מקבל
 
-LLM_RETRY = RetryPolicy(  # מדיניות לצמתים שפונים למודל (ה-66)
-    max_attempts=3,  # עד 3 ניסיונות בסך הכל (כולל הראשון)
-    initial_interval=0.5,  # המתנה של חצי שנייה לפני הניסיון השני
-    backoff_factor=2.0,  # כל המתנה כפולה מהקודמת: 0.5, ואז 1 שנייה
-)
 # אין timeout לצומת: ב-LangGraph הוא עובד רק בצמתים אסינכרוניים. ה-60 שניות - בבקשה עצמה (model.py), ה-66.
 
 
