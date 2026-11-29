@@ -226,7 +226,7 @@ def test_ltr_runs_are_isolated_and_escaped():
 # ---------- הסיכום היומי (ה-80) ----------
 
 BRIEF = DailyBrief(
-    facts=(Fact("F4", FactKind.PROBABLE_BY_SIGNAL, "BANK_FEE", ("TX-00007",), {"count": "1", "adjustments_EUR": "28.00 EUR"}),),
+    facts=(Fact("F4", FactKind.PROBABLE_BY_SIGNAL, "BANK_FEE", ("TX-00007",), {"signal": "עמלת בנק", "count": "1", "adjustments_EUR": "28.00 EUR"}),),
     insights=(
         Insight(InsightKind.PATTERN, "העמלה נגבתה בהעברה מחו״ל", ("F4",), ("TX-00007",)),
         Insight(InsightKind.HYPOTHESIS, "ייתכן שהבנק המתווך גובה עמלה קבועה", ("F4",), (), "להשוות לדפי הבנק"),
@@ -235,21 +235,28 @@ BRIEF = DailyBrief(
 )
 
 
-def test_daily_brief_links_every_item_to_its_transactions(service, client):
+def test_daily_brief_is_a_day_digest_and_cards_follow_the_priority(service, client):
     service.brief, service.summary_label = BRIEF, "source.ai"
     html = client.get(f"/?run={RUN}").get_data(as_text=True)
-    assert "סיכום יומי" in html and "ניתוח AI" in html
-    assert "העמלה נגבתה בהעברה מחו״ל" in html and "סדר טיפול מומלץ" in html and "הנתונים שמאחורי הסיכום" in html
-    assert html.count('data-tx-ids="TX-00007"') == 2  # התובנה + הממצא
-    assert 'data-tx-ids="TX-90010"' in html  # פריט בסדר הטיפול
-    assert 'id="pin-chip"' in html  # "מוצגות רק ההעברות של הפריט שנבחר"
+    assert "סיכום יומי" in html and "ניתוח AI" in html and "הנתונים שמאחורי הסיכום" in html
+    assert "העמלה נגבתה בהעברה מחו״ל" in html  # תובנה על היום
     assert "השערה" in html and "איך לאמת" in html and "להשוות לדפי הבנק" in html  # השערה מסומנת, עם דרך לאמת
+    assert "data-tx-ids" not in html and "סדר טיפול מומלץ" not in html  # בלי פירוט העברות בסיכום - הוא בכרטיס
+    assert html.index('data-tx="TX-90010"') < html.index('data-tx="TX-00007"')  # הכרטיס הראשון בסדר הטיפול - ראשון
+    assert html.count("לטפל ראשון") == 1
+
+
+def test_category_tiles_show_why(service, client):
+    service.brief = BRIEF
+    html = client.get(f"/?run={RUN}").get_data(as_text=True)
+    assert '<span class="cat-breakdown">1 עמלת בנק</span>' in html  # למה סבירות - מהממצאים
+    assert "מספר חשבונית" in html.split('class="cat-breakdown"')[1] or "שם זהה" in html  # ודאיות - לפי אופן הזיהוי
 
 
 def test_old_run_without_brief_shows_summary_only(client):
     html = client.get(f"/?run={RUN}").get_data(as_text=True)
     assert "תובנה לדוגמה" in html
-    assert "data-tx-ids" not in html and "source-tag" not in html
+    assert "לטפל ראשון" not in html and "source-tag" not in html
 
 
 def test_detail_shows_text_source_and_ai_check_apart(service, client):

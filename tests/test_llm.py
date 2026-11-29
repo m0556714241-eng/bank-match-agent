@@ -439,7 +439,7 @@ def test_caps_come_from_the_policy():
     policy = replace(POLICY, max_exceptions_sent=2, max_insights=3)
     explain_run(model, items, compute_totals(items, 0), policy)
     assert model.messages[1][1].count("allowed next_step") == 2
-    assert "up to 3 - patterns" in model.messages[0][1]
+    assert "up to 3 - insights about the day" in model.messages[0][1]
 
 
 def test_no_items_does_not_call_model():

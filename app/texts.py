@@ -61,6 +61,7 @@ HE: dict[str, str] = {
     "cat.hint.PROBABLE": "בדיקה קצרה ואישור",
     "cat.hint.EXCEPTION": "לטיפול ידני",
     "card.details": "פרטים מלאים",
+    "card.first": "לטפל ראשון",
     "card.exception_note": "אין התאמה שאפשר לאשר. אפשר להעביר לטיפול ידני, או להשאיר לאחר כך.",
     "quick.APPROVE": "אשר",
     "quick.APPLY_TO_OLDEST": "אשר לוותיקה",

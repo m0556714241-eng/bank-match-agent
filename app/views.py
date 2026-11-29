@@ -61,6 +61,17 @@ class RunView:
     summary_label: str = ""  # מקור תמונת המצב (מפתח תווית); "" = ריצה מלפני שלב 8
     brief: DailyBrief | None = None  # הסיכום היומי: ממצאים, תובנות, סדר טיפול; None = ריצה מלפני שלב 8
 
+    def priority_rank(self, tx_id: str) -> int | None:
+        """המקום של ההעברה בסדר הטיפול (0 = ראשונה). None = לא בסדר הטיפול / ריצה מלפני שלב 8."""
+        priorities = self.brief.priorities if self.brief else ()
+        return next((i for i, p in enumerate(priorities) if p.tx_id == tx_id), None)
+
+    @property
+    def ordered_rows(self) -> list[RowView]:
+        """הכרטיסים לפי סדר הטיפול; מה שלא בסדר הטיפול (בעיקר ודאיות) - אחריהם, בסדר המקורי."""
+        last = len(self.rows)
+        return sorted(self.rows, key=lambda r: (self.priority_rank(r.tx_id) if self.priority_rank(r.tx_id) is not None else last))
+
     def count(self, certainty: Certainty) -> int:
         """כמה שורות ברמת ודאות אחת."""
         return sum(1 for r in self.rows if r.row.certainty == certainty)

@@ -134,49 +134,27 @@
       </div>
       <p class="brief-overview">{{ view.summary|bidi }}</p>
 
-      {% if view.brief and (view.brief.insights or view.brief.priorities) %}
-      <div class="brief-grid">
-        {% if view.brief.insights %}
-        <div class="brief-col">
-          <h3 class="brief-title">{{ t('brief.ai') }}</h3>
-          <ul class="brief-list">
-            {% for ins in view.brief.insights %}
-            <li><button type="button" class="brief-item" data-tx-ids="{{ ins.tx_ids|join(',') }}" {% if not ins.tx_ids %}disabled{% endif %}>
-              <span class="insight-kind kind-{{ ins.kind|lower }}">{{ t('insight.' ~ ins.kind) }}</span>
-              <span class="brief-text">{{ ins.text|bidi }}{% if ins.verify_by %}<span class="verify"><strong>{{ t('brief.verify') }}:</strong> {{ ins.verify_by|bidi }}</span>{% endif %}</span>
-              <span class="cite" dir="ltr">{{ ins.fact_ids|join(' · ') }}</span>
-            </button></li>
-            {% endfor %}
-          </ul>
+      {% if view.brief and view.brief.insights %}
+      <div class="insight-grid">
+        {% for ins in view.brief.insights %}
+        <div class="insight-box kind-box-{{ ins.kind|lower }}">
+          <div class="insight-title">{{ t('insight.' ~ ins.kind) }}</div>
+          <p class="insight-text">{{ ins.text|bidi }}</p>
+          {% if ins.verify_by %}<p class="verify"><strong>{{ t('brief.verify') }}:</strong> {{ ins.verify_by|bidi }}</p>{% endif %}
         </div>
-        {% endif %}
-        {% if view.brief.priorities %}
-        <div class="brief-col">
-          <h3 class="brief-title">{{ t('brief.priorities') }}</h3>
-          <ol class="brief-list priority-list">
-            {% for p in view.brief.priorities %}
-            <li><button type="button" class="brief-item" data-tx-ids="{{ p.tx_id }}">
-              <span class="tier tier-{{ p.tier|int }}">{{ t('tier.' ~ (p.tier|int)) }}</span>
-              <bdi class="mono" dir="ltr">{{ p.tx_id }}</bdi>
-              <span class="brief-text">{{ p.reason|bidi }}</span>
-            </button></li>
-            {% endfor %}
-          </ol>
-        </div>
-        {% endif %}
+        {% endfor %}
       </div>
       {% endif %}
 
       {% if view.brief and view.brief.facts %}
       <details class="facts">
-        <summary>{{ t('brief.facts') }} <span class="tab-count">{{ view.brief.facts|length }}</span></summary>
+        <summary>{{ t('brief.facts') }}</summary>
         <ul class="facts-list">
           {% for f in view.brief.facts %}
-          <li><button type="button" class="brief-item fact-item" data-tx-ids="{{ f.tx_ids|join(',') }}" {% if not f.tx_ids %}disabled{% endif %}>
-            <span class="cite" dir="ltr">{{ f.fact_id }}</span>
+          <li class="fact-item">
             <span class="fact-kind">{{ t('fact.' ~ f.kind) }}</span>
             <span class="fact-values">{% for key, value in f.values.items() %}{% set base = key if key.startswith('identified') else key.split('_')[0] %}<span class="fact-value"><span class="fact-label">{{ t('field.' ~ base) }}</span> {{ value|bidi }}</span>{% endfor %}</span>
-          </button></li>
+          </li>
           {% endfor %}
         </ul>
       </details>
@@ -202,6 +180,15 @@
             <span class="cat-count">{{ n }}</span>
             <span class="cat-label">{{ t(key) }}</span>
             <span class="cat-hint">{{ t('cat.hint.' ~ filter) }}</span>
+            {% set parts = [] %}
+            {% if filter == 'CERTAIN' %}
+              {% for key, group in view.rows|selectattr('row.certainty', 'equalto', 'CERTAIN')|groupby('identified_by') %}{% set _ = parts.append(group|length ~ ' ' ~ t('identified.' ~ (key or 'NONE'))) %}{% endfor %}
+            {% elif view.brief and view.brief.facts %}
+              {% for f in view.brief.facts if f.kind == ('PROBABLE_BY_SIGNAL' if filter == 'PROBABLE' else 'EXCEPTIONS_BY_REASON') %}{% set _ = parts.append(f.values['count'] ~ ' ' ~ (f.values.get('signal') or f.values.get('reason'))) %}{% endfor %}
+            {% else %}
+              {% for key, group in view.rows|selectattr('row.certainty', 'equalto', filter)|groupby('kind' if filter == 'PROBABLE' else 'reason') %}{% set _ = parts.append(group|length ~ ' ' ~ (t('kind.' ~ key) if filter == 'PROBABLE' else t('reason.' ~ key))) %}{% endfor %}
+            {% endif %}
+            {% if parts %}<span class="cat-breakdown">{{ parts|join(' · ') }}</span>{% endif %}
           </button>
           {% endfor %}
         </div>
@@ -218,13 +205,14 @@
           <button type="button" class="btn btn-ghost btn-sm" id="pin-clear">{{ t('brief.clear') }}</button></div>
         <div class="cards" id="rows">
           <div class="card-list">
-            {% for item in view.rows %}{% set r = item.row %}
+            {% for item in view.ordered_rows %}{% set r = item.row %}{% set rank = view.priority_rank(r.tx_id) %}
             <article class="row" tabindex="0"
                 data-tx="{{ r.tx_id }}" data-certainty="{{ r.certainty }}"
                 data-amount="{{ r.bank_amount.amount }}" data-currency="{{ r.bank_amount.currency }}"
                 data-money="{{ r.bank_amount|money }}" data-customer="{{ r.customer_name or t('row.unknown_customer') }}"
                 data-allowed="{{ r.allowed_actions|join(',') }}"
                 data-search="{{ (r.tx_id ~ ' ' ~ (r.customer_name or '') ~ ' ' ~ item.bank_text ~ ' ' ~ (r.lines|map(attribute='invoice_id')|join(' ')))|lower }}">
+              {% if rank is not none and rank < 3 %}<span class="first-badge">{{ t('card.first') }}</span>{% endif %}
               <header class="card-head">
                 <span class="card-customer">{% if r.customer_name %}{{ r.customer_name }}{% else %}<span class="muted">{{ t('row.unknown_customer') }}</span>{% endif %}</span>
                 <span class="card-amount num" dir="ltr">{{ r.bank_amount|money }}</span>

@@ -122,11 +122,14 @@ What to write:
 - exceptions: for every exception line - the problem, the missing information, the next step,
   and optionally an investigation suggestion in free text.
 - probable_checks: for every probable line - which check to do and one short sentence why.
-- brief.overview: 2-3 sentences - the state of today's run.
-- brief.insights: up to MAX_INSIGHTS - patterns across facts, main causes, hypotheses, cases that need attention,
-  and suggestions for investigation or more efficient work.
+- brief.overview: a short digest of the whole day (2-4 sentences): what happened, what probably caused
+  the uncertainty and the exceptions, and what the accountant should check today.
+- brief.insights: up to MAX_INSIGHTS - insights about the day as a whole: patterns shared by several transfers,
+  main causes, hypotheses, and suggestions for more efficient work. Never an insight about a single
+  transaction and never a transaction id in the text - everything about one transfer belongs in its own
+  exception or probable line, which the accountant reads on that transfer's card.
 - brief.priorities: up to MAX_PRIORITIES pending transactions in the order the accountant should handle them,
-  each with a reason. Risk flags (RISK_FLAG facts) always come first."""
+  each with a short reason. This decides the order of the cards. Risk flags (RISK_FLAG facts) always come first."""
 
 # ---------- קודים ומבנים ----------
 

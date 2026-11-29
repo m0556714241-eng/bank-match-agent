@@ -55,7 +55,7 @@ class MatchPolicy:
     duplicate_is_risk: bool = True  # חשד לתשלום כפול (possible_duplicate_of) = דגל סיכון
     max_exceptions_sent: int = 40  # ריצה גדולה: עד כמה חריגים מקבלים הסבר אישי מהמודל (השאר - תבנית, בכוונה)
     max_probables_sent: int = 40  # ועד כמה סבירות מקבלות "מה לבדוק"
-    max_insights: int = 5  # תובנות בסיכום היומי
+    max_insights: int = 3  # תובנות בסיכום היומי - על היום כולו (פרטי העברה - בכרטיס שלה)
     max_priorities: int = 7  # פריטים בסדר הטיפול (דגלי סיכון נכנסים תמיד, גם מעבר לזה)
     max_customer_facts: int = 5  # ממצאי "לקוח בכמה שורות": רק הלקוחות עם הכי הרבה שורות
     max_fact_tx_in_prompt: int = 30  # בהודעה למודל: עד כמה מזהי תנועות לכל ממצא (הקישור נבדק מול הרשימה המלאה)

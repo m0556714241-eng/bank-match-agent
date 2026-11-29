@@ -170,7 +170,7 @@ button, input { font: inherit; color: inherit; }
 .insight-kind, .tier { font-size: 11.5px; font-weight: 600; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
 .insight-kind { background: var(--navy-100); color: var(--navy-800); }
 .kind-attention { background: var(--warning-bg); color: var(--warning); }
-.kind-hypothesis { background: #F3EEFB; color: #5B3E96; border: 1px dashed #B9A5DD; }
+.kind-hypothesis { background: var(--surface); color: var(--navy-800); border: 1px dashed var(--border-strong); }
 .verify { display: block; margin-top: 3px; font-size: 12.5px; color: var(--text-muted); }
 .tier-1 { background: var(--danger-bg); color: var(--danger); }
 .tier-2 { background: var(--warning-bg); color: var(--warning); }
@@ -330,15 +330,16 @@ button, input { font: inherit; color: inherit; }
 
 /* ---------- כרטיסיות קטגוריה וכרטיסי העברות (שלב 8ב) ---------- */
 .cat-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); padding: var(--s4) var(--s4) 0; }
-.cat-tile { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--s3) var(--s2); border-radius: var(--radius-lg); border: 2px solid transparent; cursor: pointer; font: inherit; }
+.cat-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--s3) var(--s4); background: var(--surface); border: 1px solid var(--border); border-top: 3px solid var(--cat-color); border-radius: var(--radius-lg); cursor: pointer; font: inherit; text-align: start; box-shadow: var(--shadow-sm); }
+.cat-tile:hover:not(:disabled) { border-color: var(--border-strong); border-top-color: var(--cat-color); }
 .cat-tile:disabled { opacity: .55; cursor: default; }
-.cat-tile[aria-selected="true"] { border-color: currentColor; }
-.cat-count { font-size: 30px; font-weight: 600; line-height: 1.1; }
-.cat-label { font-size: 15px; font-weight: 600; }
-.cat-hint { font-size: 12.5px; }
-.cat-certain { background: #E8F5EE; color: #146C43; }
-.cat-probable { background: #FFF4DE; color: #8A5300; }
-.cat-exception { background: #FDECEC; color: #A42828; }
+.cat-tile[aria-selected="true"] { background: var(--navy-50); border-color: var(--navy-800); border-top-color: var(--cat-color); box-shadow: 0 0 0 1px var(--navy-800); }
+.cat-count { font-size: var(--fs-2xl); font-weight: 600; line-height: 1.2; color: var(--cat-color); font-variant-numeric: tabular-nums; }
+.cat-label { font-size: var(--fs-lg); font-weight: 600; color: var(--navy-800); }
+.cat-hint { font-size: var(--fs-sm); color: var(--text-muted); }
+.cat-certain { --cat-color: var(--success); }
+.cat-probable { --cat-color: var(--info); }
+.cat-exception { --cat-color: var(--warning); }
 .tab-all { margin-inline-end: auto; }
 .cards { padding: var(--s3) var(--s4) var(--s4); }
 .card-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: var(--s3); }
@@ -365,3 +366,13 @@ button, input { font: inherit; color: inherit; }
 .brief-head strong { font-size: 18px; }
 .workspace:not(.has-detail) .detail-panel { display: none; } /* החלונית נפתחת רק כשבוחרים כרטיס - עד אז הכרטיסים ברוחב מלא */
 .card-actions .open { flex-basis: 100%; justify-content: flex-start; padding-inline: 0; }
+
+/* ---------- סיכום יומי: תקציר + תובנות על היום (בלי פירוט העברות) ---------- */
+.insight-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--s3); }
+.insight-box { background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: var(--s3) var(--s4); }
+.insight-title { font-size: var(--fs-sm); font-weight: 600; color: var(--navy-800); margin-bottom: 4px; }
+.insight-text { margin: 0; font-size: var(--fs-md); line-height: 1.6; color: var(--text); }
+.kind-box-hypothesis { background: var(--surface); border-style: dashed; border-color: var(--border-strong); }
+.facts-list .fact-item { display: flex; flex-wrap: wrap; gap: 4px var(--s3); padding: 7px 10px; background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius); font-size: var(--fs-sm); }
+.cat-breakdown { font-size: var(--fs-xs); color: var(--text-2); margin-top: 2px; }
+.first-badge { align-self: flex-start; font-size: var(--fs-xs); font-weight: 600; color: var(--navy-800); background: var(--navy-100); border-radius: 999px; padding: 1px 10px; }
