@@ -16,10 +16,10 @@ import re
 import secrets
 from datetime import date
 
-from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+from flask import Flask, Response, abort, flash, redirect, render_template, request, session, url_for
 from markupsafe import Markup, escape
 
-from app.views import NoBankFileError
+from app.views import NoBankFileError, RunAlreadyOpenError
 from app.texts import translate
 from src.domain.money import Money
 from src.graph.state import ApprovalAction, Decision
@@ -88,12 +88,24 @@ def create_app(service) -> Flask:
         except NoBankFileError:  # הודעה ברורה במקום ריצה ריקה
             flash(translate("msg.no_bank_file").format(day=format_day(run_date)), "warning")
             return redirect(url_for("home"))
+        except RunAlreadyOpenError as exc:  # כבר יש ריצה פתוחה ליום הזה - פותחים אותה במקום ליצור שנייה
+            flash(translate("msg.run_already_open").format(day=format_day(run_date)), "warning")
+            return redirect(url_for("home", run=exc.run_id))
         except Exception:
             app.logger.exception("start_run failed for %s", run_date)  # הפרטים ביומן השרת, לא במסך
             flash(translate("msg.system"), "error")
             return redirect(url_for("home"))
         flash(translate("msg.started"), "success")
         return redirect(url_for("home", run=run_id))
+
+    @app.get("/runs/<run_id>/report.md")
+    def report(run_id: str):
+        """הורדת דוח הריצה (סיכום, בקרה כספית, תוצאה לכל העברה) כקובץ Markdown."""
+        text = service.report(run_id)
+        if text is None:
+            abort(404)
+        return Response(text, mimetype="text/markdown; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="report-{run_id}.md"'})
 
     @app.post("/runs/<run_id>/decisions")
     def submit(run_id: str):

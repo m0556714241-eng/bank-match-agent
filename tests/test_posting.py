@@ -252,3 +252,28 @@ def test_alias_never_gives_certain(env):
     match = identify_customer(tx, ledger.customers(), ledger.aliases(), ledger.open_invoices(DAY_ONE),
                               MatchPolicy(invoice_number_pattern=SETTINGS.invoice_number_pattern))
     assert match.customer_ids == ("C004",) and not match.strong  # לכל היותר "סביר"
+
+
+# ---------- שלב 9: בקרה כספית והגנה מריצה כפולה, על הגרף האמיתי ----------
+
+
+def test_financial_control_after_a_real_run_is_ok(env):
+    from src.financial_control import control_from_state
+
+    graph, tools, run_id, started = _start(env)
+    final = resume_run(graph, tools, env["registry"], run_id, _approve_all(started))
+    values = graph.get_state(run_config(run_id)).values
+    report = control_from_state(values["transactions"], values["checked_results"], final["postings"])
+    assert report.ok  # כל תקבול שנקלט קיבל התייחסות פעם אחת - מהרשימה המקורית שבמצב הגרף
+    assert report.total_txs == sum(1 for t in values["transactions"] if t.money.amount > 0)
+
+
+def test_second_start_for_an_open_day_is_blocked_and_done_day_can_run_again(env):
+    from src.graph.run_registry import DayAlreadyOpenError
+
+    graph, tools, run_id, started = _start(env)
+    with pytest.raises(DayAlreadyOpenError) as exc:  # ממתינה לאישור - אותו יום נחסם
+        start_run(graph, tools, env["registry"], DAY_ONE, _run_id(DAY_ONE) + "b")
+    assert exc.value.run_id == run_id
+    resume_run(graph, tools, env["registry"], run_id, _approve_all(started))  # הסתיימה
+    start_run(graph, tools, env["registry"], DAY_ONE, _run_id(DAY_ONE) + "c")  # עכשיו מותר

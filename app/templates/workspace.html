@@ -407,6 +407,39 @@
           {% for m in view.posted_totals %}<span class="kpi-money" dir="ltr">{{ m|money }}</span>{% else %}<span class="kpi-money">—</span>{% endfor %}
         </div>
       </section>
+      {% if view.control %}{% set c = view.control %}
+      <details class="panel control {{ 'control-is-ok' if c.ok else 'control-is-bad' }}" {% if not c.ok %}open{% endif %}>
+        <summary class="control-line">
+          {% if c.ok %}<span class="control-badge ok">{{ icon('check') }}{{ t('control.ok_line').format(n=c.total_txs) }}</span>
+          {% else %}<span class="control-badge bad">{{ icon('alert') }}{{ t('control.bad_line') }}</span>{% endif %}
+          <span class="control-more">{{ t('control.details') }}</span>
+          <a class="btn btn-outline btn-sm" href="{{ url_for('report', run_id=view.run_id) }}">{{ t('control.download') }}</a>
+        </summary>
+        <div class="table-wrap">
+          <table class="grid control-table">
+            <thead><tr><th>{{ t('control.currency') }}</th><th>{{ t('control.incoming') }}</th>
+              {% for b in ['POSTED', 'MANUAL', 'PENDING', 'NEEDS_REVIEW', 'FILTERED'] %}<th>{{ t('control.' ~ b) }}</th>{% endfor %}
+              <th>{{ t('control.gap') }}</th></tr></thead>
+            <tbody>
+              {% for line in c.lines %}
+              <tr class="{{ '' if line.ok else 'control-bad' }}">
+                <td class="mono">{{ line.currency }}</td>
+                <td class="num" dir="ltr">{{ line.incoming|money }}</td>
+                {% for b in ['POSTED', 'MANUAL', 'PENDING', 'NEEDS_REVIEW', 'FILTERED'] %}
+                <td class="num" dir="ltr">{% set m = line.buckets.get(b) %}{{ m|money if m else '—' }}</td>
+                {% endfor %}
+                <td class="num" dir="ltr">{{ line.gap|money }}</td>
+              </tr>
+              {% if line.unexplained %}<tr class="control-bad"><td colspan="8">{{ t('control.unexplained') }}: <span class="mono" dir="ltr">{{ line.unexplained|join(', ') }}</span></td></tr>{% endif %}
+              {% if line.double_counted %}<tr class="control-bad"><td colspan="8">{{ t('control.double') }}: <span class="mono" dir="ltr">{{ line.double_counted|join(', ') }}</span></td></tr>{% endif %}
+              {% endfor %}
+              {% if c.orphan_outcomes %}<tr class="control-bad"><td colspan="8">{{ t('control.orphans') }}: <span class="mono" dir="ltr">{{ c.orphan_outcomes|join(', ') }}</span></td></tr>{% endif %}
+              {% if c.no_outcomes %}<tr class="control-bad"><td colspan="8">{{ t('control.no_outcomes') }}</td></tr>{% endif %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      {% endif %}
       <section class="panel">
         <div class="toolbar">
           <div class="tabs" role="tablist">

@@ -12,6 +12,7 @@ from datetime import date, datetime
 from src.adapters.interfaces import Certainty, IntakeError, IntakeWarning
 from src.domain.money import Money
 from src.graph.state import ApprovalRow, PostingOutcome, PostingStatus
+from src.financial_control import ControlReport
 from src.llm.insights import DailyBrief
 
 WAITING, POSTING_STOPPED, DONE = "WAITING", "POSTING_STOPPED", "DONE"  # שלושת המצבים שהמסך מכיר
@@ -20,6 +21,14 @@ NEEDS_ATTENTION = {  # תוצאות רישום שמנהלת החשבונות צ�
     PostingStatus.CONFLICTS_WITH_EXISTING,
     PostingStatus.CONTROL_FAILED,
 }
+
+
+class RunAlreadyOpenError(Exception):
+    """כבר יש ריצה פתוחה (ממתינה לאישור, או שהרישום נעצר) לאותו יום בנק - לא יוצרים שנייה עם אותן העברות."""
+
+    def __init__(self, run_id: str) -> None:
+        super().__init__(run_id)
+        self.run_id = run_id
 
 
 class NoBankFileError(Exception):
@@ -68,6 +77,7 @@ class RunView:
     filtered: int = 0  # כמה סוננו (לא תקבולים)
     summary_label: str = ""  # מקור תמונת המצב (מפתח תווית); "" = ריצה מלפני שלב 8
     brief: DailyBrief | None = None  # הסיכום היומי: ממצאים, תובנות, סדר טיפול; None = ריצה מלפני שלב 8
+    control: ControlReport | None = None  # הבקרה הכספית (None = הרישום עוד לא רץ)
 
     def priority_rank(self, tx_id: str) -> int | None:
         """המקום של ההעברה בסדר הטיפול (0 = ראשונה). None = לא בסדר הטיפול / ריצה מלפני שלב 8."""
@@ -126,6 +136,14 @@ class RunsByStage:
 
 
 # ---------- עזר ----------
+
+
+def bank_day(run_id: str) -> date | None:
+    """יום הבנק מתוך מזהה הריצה: run-2026-11-09-20261127T080012 -> 09/11/2026."""
+    try:
+        return date.fromisoformat(run_id[4:14])
+    except ValueError:
+        return None
 
 
 def started_at(run_id: str) -> datetime | None:

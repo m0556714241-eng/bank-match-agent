@@ -376,3 +376,15 @@ button, input { font: inherit; color: inherit; }
 .facts-list .fact-item { display: flex; flex-wrap: wrap; gap: 4px var(--s3); padding: 7px 10px; background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius); font-size: var(--fs-sm); }
 .cat-breakdown { font-size: var(--fs-xs); color: var(--text-2); margin-top: 2px; }
 .first-badge { align-self: flex-start; font-size: var(--fs-xs); font-weight: 600; color: var(--navy-800); background: var(--navy-100); border-radius: 999px; padding: 1px 10px; }
+
+/* ---------- בקרה כספית (שלב 9) ---------- */
+.control { margin-bottom: var(--s4); }
+.control-line { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); cursor: pointer; list-style: none; }
+.control-line::-webkit-details-marker { display: none; }
+.control-more { margin-inline-start: auto; font-size: var(--fs-sm); color: var(--text-muted); }
+.control[open] .control-line { border-bottom: 1px solid var(--border-subtle); }
+.control-is-bad { border-color: #F3C3BD; }
+.control-bad td { background: var(--danger-bg); color: var(--danger); }
+.control-badge { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); font-weight: 600; }
+.control-badge.ok { color: var(--success); }
+.control-badge.bad { color: var(--danger); }

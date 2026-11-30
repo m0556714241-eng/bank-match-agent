@@ -11,7 +11,7 @@ from datetime import date
 
 import pytest
 
-from app.views import NoBankFileError, RowView, RunsByStage, RunView, started_at
+from app.views import NoBankFileError, RunAlreadyOpenError, RowView, RunsByStage, RunView, started_at
 from app.web import create_app, parse_decisions
 from src.adapters.interfaces import Adjustment, AdjustmentType, Certainty
 from src.domain.money import Money
@@ -57,6 +57,7 @@ class FakeService:
     brief: object = None  # סיכום יומי (None = ריצה מלפני שלב 8)
     summary_label: str = ""
     rows: list = field(default_factory=lambda: ROWS)
+    control: object = None
     postings: list = field(default_factory=list)
     submitted: list = field(default_factory=list)
     fail_with: Exception | None = None
@@ -70,12 +71,17 @@ class FakeService:
         if run_id != RUN:
             return None
         return RunView(RUN, date(2026, 11, 9), started_at(RUN), self.stage, "תובנה לדוגמה", self.rows, [], self.postings, 7, 2,
-                       summary_label=self.summary_label, brief=self.brief)
+                       summary_label=self.summary_label, brief=self.brief, control=self.control)
 
     def start(self, run_date):
         if run_date not in self.available_days():
             raise NoBankFileError(run_date)
+        if run_date == date(2026, 11, 9) and self.stage in ("WAITING", "POSTING_STOPPED"):  # הריצה המדומה פתוחה ליום הזה
+            raise RunAlreadyOpenError(RUN)
         return RUN
+
+    def report(self, run_id):
+        return "# דוח" if run_id == RUN else None
 
     def available_days(self):
         return [date(2026, 11, 9), date(2026, 11, 10)]
@@ -288,3 +294,41 @@ def test_date_field_defaults_to_last_day_with_a_file(client):
     html = client.get("/").get_data(as_text=True)
     assert 'value="2026-11-10"' in html and 'min="2026-11-09"' in html
     assert "יש קבצי בנק מ-09/11/2026 עד 10/11/2026" in html
+
+
+def test_second_run_for_an_open_day_opens_the_existing_one(client):
+    response = client.post("/runs", data={"run_date": "2026-11-09", "csrf_token": _token(client)})
+    assert response.status_code == 302 and f"run={RUN}" in response.location  # אותה ריצה - לא נוצרה שנייה
+    html = client.get(response.location).get_data(as_text=True)
+    assert "כבר יש ריצה פתוחה ליום 09/11/2026" in html
+
+
+def test_report_download(client):
+    response = client.get(f"/runs/{RUN}/report.md")
+    assert response.status_code == 200 and "attachment" in response.headers["Content-Disposition"]
+    assert client.get("/runs/no-such-run/report.md").status_code == 404
+
+
+def test_financial_control_line_ok_and_failure_opens_details(service, client):
+    from src.domain.money import Money
+    from src.financial_control import ControlTx, financial_control
+
+    service.stage = "DONE"
+    service.postings = [PostingOutcome("TX-00007", PostingStatus.POSTED, "RC-1")]
+    txs = [ControlTx("TX-00007", Money.of("3172", "EUR"), False)]
+    service.control = financial_control(txs, [("TX-00007", "POSTED")])
+    html = client.get(f"/?run={RUN}").get_data(as_text=True)
+    assert "בקרה כספית תקינה: כל 1 התקבולים שנקלטו קיבלו התייחסות פעם אחת בדיוק" in html
+    assert '<details class="panel control control-is-ok" >' in html  # תקין - מקופל
+    assert "הורדת דוח" in html
+    service.control = financial_control(txs + [ControlTx("TX-00008", Money.of("2980", "ILS"), False)], [("TX-00007", "POSTED")])
+    html = client.get(f"/?run={RUN}").get_data(as_text=True)
+    assert "נמצא פער" in html and 'control-is-bad" open>' in html  # פער - הפירוט נפתח לבד
+    assert "העברות בלי תוצאה" in html and "TX-00008" in html
+
+
+def test_bank_day_from_run_id():
+    from app.views import bank_day
+
+    assert bank_day("run-2026-11-09-20261127T080012") == date(2026, 11, 9)
+    assert bank_day("not-a-run") is None

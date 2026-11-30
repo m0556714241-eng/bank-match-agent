@@ -137,14 +137,21 @@ def start_run(
 ) -> dict:
     """מתחיל ריצה חדשה. רץ עד העצירה לאישור; אם עצרה - רושם אותה כ"מחכה". מחזיר את המצב (כולל "__interrupt__")."""
     config = run_config(run_id)  # המזהה לשומר + LangSmith
-    result = graph.invoke(
-        {"run_id": run_id, "run_date": run_date},  # הקלט: רק מזהה הריצה ויום הבנק
-        config=config,
-        context=toolbox,  # ארגז הכלים (לא נשמר בקובץ)
-        durability="sync",  # כל נקודת שמירה לדיסק לפני הצעד הבא
-    )
+    registry.reserve_day(run_id)  # שלב 9: מקום אחד לכל יום בנק, באטומיות - ריצה פתוחה קיימת -> DayAlreadyOpenError
+    try:
+        result = graph.invoke(
+            {"run_id": run_id, "run_date": run_date},  # הקלט: רק מזהה הריצה ויום הבנק
+            config=config,
+            context=toolbox,  # ארגז הכלים (לא נשמר בקובץ)
+            durability="sync",  # כל נקודת שמירה לדיסק לפני הצעד הבא
+        )
+    except Exception:
+        registry.cancel(run_id)  # נכשלה לפני העצירה - משחררים את היום
+        raise
     if "human_approval" in graph.get_state(config).next:  # עצרה לאישור
         registry.mark_waiting(run_id)  # מעכשיו מותר לחדש - חידוש אחד בכל רגע
+    else:
+        registry.release(run_id, RunStatus.DONE)  # לא עצרה (אין מה לאשר) - היום לא נשאר חסום
     return result
 
 

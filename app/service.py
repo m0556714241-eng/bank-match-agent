@@ -10,11 +10,22 @@ from __future__ import annotations
 
 from datetime import date
 
-from app.views import DONE, POSTING_STOPPED, WAITING, NoBankFileError, RowView, RunsByStage, RunView, started_at
+from app.views import (
+    DONE,
+    POSTING_STOPPED,
+    WAITING,
+    NoBankFileError,
+    RowView,
+    RunAlreadyOpenError,
+    RunsByStage,
+    RunView,
+    started_at,
+)
 from src.config import Settings
+from src.financial_control import control_from_state, report_markdown
 from src.graph.build import build_run_graph, continue_posting, make_run_id, resume_run, run_config, start_run
 from src.graph.checkpoint import open_checkpointer
-from src.graph.run_registry import RunRegistry
+from src.graph.run_registry import DayAlreadyOpenError, RunRegistry
 from src.graph.state import ApprovalRow, Decision, TxResult
 from src.graph.toolbox import Toolbox, build_toolbox
 from src.llm.explain import CHECK_PREFIX, INVESTIGATE_PREFIX, SUMMARY_KEY, ExplanationResult, TextOrigin, TextSource
@@ -48,7 +59,10 @@ class ApprovalService:
         if run_date not in self.available_days():
             raise NoBankFileError(run_date)
         run_id = make_run_id(run_date)
-        start_run(self._graph, self._toolbox, self._registry, run_date, run_id)
+        try:
+            start_run(self._graph, self._toolbox, self._registry, run_date, run_id)  # שומר את היום באטומיות
+        except DayAlreadyOpenError as exc:  # כבר יש ריצה פתוחה לאותו יום - לא נוצרה שנייה
+            raise RunAlreadyOpenError(exc.run_id) from exc
         return run_id
 
     def view(self, run_id: str) -> RunView | None:
@@ -59,20 +73,34 @@ class ApprovalService:
             return None
         results: dict[str, TxResult] = {r.tx.tx_id: r for r in values.get("checked_results", [])}
         explanations = values.get("explanations")
+        stage = _stage_of(snapshot.next)
         return RunView(
             run_id=run_id,
             run_date=values.get("run_date"),
             started_at=started_at(run_id),
-            stage=_stage_of(snapshot.next),
+            stage=stage,
             summary=explanations.summary if explanations else "",
             summary_label=source_label(_origin(explanations, SUMMARY_KEY)),
             brief=explanations.brief if explanations else None,
             rows=[_row_view(row, results.get(row.tx_id), explanations) for row in values.get("approval_rows", [])],
             intake_issues=values.get("intake_issues", []),
             postings=values.get("postings", []),
+            control=(  # בכל ריצה שהגרף שלה הגיע לסוף - גם אם הרישום לא החזיר כלום (וזה בעצמו פער)
+                control_from_state(values.get("transactions", []), results.values(), values.get("postings", []))
+                if stage == DONE
+                else None  # ממתינה לאישור / הרישום נעצר - עוד אין מה לבדוק
+            ),
             loaded=len(results),
             filtered=sum(1 for r in results.values() if r.match is None),
         )
+
+    def report(self, run_id: str) -> str | None:
+        """דוח הריצה כ-Markdown להורדה (None = אין ריצה כזו)."""
+        view = self.view(run_id)
+        if view is None:
+            return None
+        rows = {r.tx_id: (r.row.customer_name or "-", str(r.row.bank_amount)) for r in view.rows}
+        return report_markdown(view.run_id, view.run_date, view.control, view.postings, rows)
 
     def submit(self, run_id: str, decisions: list[Decision]) -> None:
         """שולח את ההחלטות: resume_run בודק נעילה, מצב והחלטות, ואז רושם. שגיאות עולות למסך."""
